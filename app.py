@@ -135,12 +135,6 @@ if is_admin and st.session_state.current_page != "habitos":
         st.session_state.current_page = "habitos"
         st.rerun()
 
-# --- Botón para ir a HÁBITOS ---
-if is_admin and st.session_state.current_page != "biblioteca":
-    if st.sidebar.button("Biblioteca", use_container_width=True):
-        st.session_state.current_page = "biblioteca"
-        st.rerun()
-
 # --------------------------------------------------------
 # ROUTER (Decide qué app mostrar)
 # --------------------------------------------------------
