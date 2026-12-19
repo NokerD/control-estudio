@@ -4,7 +4,6 @@ import time
 import requests
 from datetime import datetime, date, timedelta, time as dt_time
 import streamlit as st
-from streamlit_autorefresh import st_autorefresh
 from html import escape as html_escape
 from google.oauth2 import service_account
 from google.auth.transport.requests import AuthorizedSession
@@ -941,7 +940,6 @@ def main():
         st.error("Error: Usuario no seleccionado.")
         st.stop()
 
-    st_autorefresh(interval=15_000, debounce=True, key="estudio-live-refresh")
 
     hoy_str = _argentina_now_global().strftime("%Y-%m-%d")
     datos_globales = cargar_datos_unificados(hoy_str)
