@@ -317,11 +317,12 @@ def parse_historial_study_seconds(value):
 
 
 def calcular_records_estudio(historial_diario, fecha_actual, segundos_hoy=0):
-    """Calcula la racha común y el mayor tiempo de estudio en un día."""
+    """Calcula los récords del año en curso."""
+    inicio_anio = date(fecha_actual.year, 1, 1)
     dias = {
         fecha: max(0, int(segundos))
         for fecha, segundos in (historial_diario or {}).items()
-        if fecha <= fecha_actual
+        if inicio_anio <= fecha <= fecha_actual
     }
     dias[fecha_actual] = max(dias.get(fecha_actual, 0), int(segundos_hoy or 0))
 
@@ -635,10 +636,11 @@ def cargar_datos_unificados(fecha_str):
     all_ranges.append(RANGO_OBJ_FACU); mapa_indices["objs"]["Facundo"] = idx; idx += 1
     all_ranges.append(RANGO_OBJ_IVAN); mapa_indices["objs"]["Iván"] = idx; idx += 1
 
+    inicio_anio = date(target_date.year, 1, 1)
     fechas_ultimos_7_dias = [
         target_date - timedelta(days=desfase)
         for desfase in range(6, -1, -1)
-        if target_date - timedelta(days=desfase) >= FECHA_BASE
+        if target_date - timedelta(days=desfase) >= max(FECHA_BASE, inicio_anio)
     ]
     for fecha in fechas_ultimos_7_dias:
         cfg_fecha = get_day_config(fecha)
@@ -711,17 +713,21 @@ def cargar_datos_unificados(fecha_str):
             historial_extra[fecha] = segundos_extra
 
         inicio = target_date - timedelta(days=29)
+        inicio_anio = date(target_date.year, 1, 1)
+        fechas_30_dias = [
+            inicio + timedelta(days=offset) for offset in range(30)
+        ]
         horas_estudio = [
-            historial_estudio.get(inicio + timedelta(days=offset), 0) / 3600
-            for offset in range(30)
+            historial_estudio.get(fecha, 0) / 3600 if fecha >= inicio_anio else 0
+            for fecha in fechas_30_dias
         ]
         horas_trabajo = [
-            historial_trabajo.get(inicio + timedelta(days=offset), 0) / 3600
-            for offset in range(30)
+            historial_trabajo.get(fecha, 0) / 3600 if fecha >= inicio_anio else 0
+            for fecha in fechas_30_dias
         ]
         horas_extra = [
-            historial_extra.get(inicio + timedelta(days=offset), 0) / 3600
-            for offset in range(30)
+            historial_extra.get(fecha, 0) / 3600 if fecha >= inicio_anio else 0
+            for fecha in fechas_30_dias
         ]
         return historial_estudio, historial_trabajo, historial_extra, horas_estudio, horas_trabajo, horas_extra
 
