@@ -1149,9 +1149,13 @@ def main():
     # --- OBJETIVO UNICO ---
     m_obj = datos_globales["objs"][USUARIO_ACTUAL]
     objetivo_hms = segundos_a_hms(int(m_obj * 60))
-    progreso_pct = min(total_min / max(1.0, m_obj), 1.0) * 100
+    progreso_pct = (
+        min(total_min / max(1.0, m_obj), 1.0) * 100
+        if m_obj > 0
+        else 100.0
+    )
 
-    if progreso_pct >= 100:
+    if m_obj > 0 and progreso_pct >= 100:
         COLOR_PRINCIPAL = "#ff9800"
         COLOR_RGBA = "rgba(255, 152, 0, 0.2)"
         emoji_principal = "🟠"
