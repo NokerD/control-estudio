@@ -1062,9 +1062,9 @@ def main():
             if categoria_otro == "Trabajo":
                 texto_actividad_otro = "está trabajando"
             elif categoria_otro == "Extracurricular":
-                texto_actividad_otro = f"está estudiando {materia_otro_html}"
+                texto_actividad_otro = "está estudiando"
             else:
-                texto_actividad_otro = f"está estudiando {materia_otro_html}"
+                texto_actividad_otro = "está estudiando"
         except Exception:
             otro_estudiando = False
 
@@ -1358,26 +1358,15 @@ def main():
         if otro_estudiando:
             st.markdown(f"""
                 <div style="
-                    background-color: #1e1e1e;
-                    padding: 10px 15px;
-                    border-radius: 10px;
-                    border-left: 4px solid {COLOR_PRINCIPAL};
-                    font-size: 1rem;
-                    color: #fff;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
+                    background-color:#1e1e1e;
+                    padding:10px 15px;
+                    border-radius:10px;
+                    border-left:4px solid {COLOR_PRINCIPAL};
+                    color:#d8d8d8;
+                    font-size:.95rem;
                 ">
-                    <span style="display:flex; flex-direction:column; gap:3px;">
-                        <span>
-                            <strong>{html_escape(OTRO_USUARIO)}</strong> {texto_actividad_otro} hace
-                            <span style="color:{COLOR_PRINCIPAL}; font-family:'Courier New',monospace; font-weight:bold;">{tiempo_otro_hms}</span>
-                        </span>
-                        <span style="color:#a3adb7; font-size:.82rem;">
-                            Hoy en {materia_otro_html} · {tiempo_otro_hoy_hms}
-                        </span>
-                    </span>
-                    <span>{emoji_principal}</span>
+                    <strong>{html_escape(OTRO_USUARIO)} {texto_actividad_otro}</strong> {materia_otro_html}
+                    <span style="color:#888;">hace {tiempo_otro_hms} · hoy {tiempo_otro_hoy_hms}</span>
                 </div>
             """, unsafe_allow_html=True)
             st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
