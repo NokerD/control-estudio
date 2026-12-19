@@ -1064,7 +1064,7 @@ def main():
             if categoria_otro == "Trabajo":
                 texto_actividad_otro = "está trabajando"
             elif categoria_otro == "Extracurricular":
-                texto_actividad_otro = f"está haciendo {materia_otro_html}"
+                texto_actividad_otro = f"está estudiando {materia_otro_html}"
             else:
                 texto_actividad_otro = f"está estudiando {materia_otro_html}"
         except Exception:
