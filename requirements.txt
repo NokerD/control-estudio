@@ -1,4 +1,5 @@
 streamlit
+treamlit-autorefresh
 markdown
 gspread
 requests
