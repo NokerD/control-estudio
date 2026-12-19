@@ -362,10 +362,6 @@ def calcular_records_estudio(historial_diario, fecha_actual, segundos_hoy=0):
         "diario_fecha": record_diario[0],
     }
 
-def replace_row_in_range(range_str, new_row):
-    if not isinstance(range_str, str): return range_str
-    return re.sub(r'(\d+)(\s*$)', str(new_row), range_str)
-
 def sanitize_key(s):
     return re.sub(r'[^a-zA-Z0-9_]', '_', s)
 
@@ -392,13 +388,13 @@ def get_sheets_session():
 
 session = get_sheets_session()
 
-def sheets_batch_get(spreadsheet_id, ranges):
+def sheets_batch_get(spreadsheet_id, ranges, value_render_option="FORMATTED_VALUE"):
     url = f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values:batchGet"
     unique_ranges = list(dict.fromkeys(ranges))
     params = []
     for r in unique_ranges:
         params.append(("ranges", r))
-    params.append(("valueRenderOption", "FORMATTED_VALUE"))
+    params.append(("valueRenderOption", value_render_option))
     try:
         resp = session.get(url, params=params, timeout=30)
         resp.raise_for_status()
@@ -423,12 +419,171 @@ def sheets_batch_update(spreadsheet_id, updates):
         raise RuntimeError(f"Error HTTP en batchUpdate: {e}")
 
 # ------------------ CONSTANTES ESTRUCTURALES ------------------
-FILA_BASE = 5
-FILA_BASE2 = 15
 FECHA_BASE = date(2026, 1, 1)
 SHEET_FACUNDO = "F. Materias"
 SHEET_IVAN = "I. Materias"
 SHEET_MARCAS = "marcas"
+FACUNDO_ESTADO_POR_COLUMNA = {
+    "B": "Z10", "C": "Z14", "D": "Z4", "E": "Z5", "F": "Z6",
+}
+IVAN_ESTADO_POR_COLUMNA = {
+    "B": "Z8", "C": "Z9", "D": "Z13", "E": "Z11", "F": "Z12",
+}
+ESTADOS_FACUNDO = tuple(
+    f"'{SHEET_MARCAS}'!{celda}"
+    for celda in ("Z10", "Z14", "Z4", "Z5", "Z6", "Z16", "Z17", "Z18")
+)
+ESTADOS_IVAN = tuple(
+    f"'{SHEET_MARCAS}'!{celda}"
+    for celda in ("Z8", "Z9", "Z13", "Z11", "Z12")
+)
+
+
+@st.cache_data(ttl=30)
+def _cargar_grilla_materias(spreadsheet_id, sheet_name, end_column):
+    metadata_url = f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}"
+    response = session.get(
+        metadata_url,
+        params={"fields": "sheets(properties(title,gridProperties(rowCount)))"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    sheets = response.json().get("sheets", [])
+    row_count = next(
+        (
+            int(item.get("properties", {}).get("gridProperties", {}).get("rowCount", 0))
+            for item in sheets
+            if item.get("properties", {}).get("title") == sheet_name
+        ),
+        0,
+    )
+    if row_count < 1:
+        raise ValueError(f"No se encontró la pestaña {sheet_name!r} o no tiene filas.")
+    rango = f"'{sheet_name}'!A1:{end_column}{row_count}"
+    result = sheets_batch_get(
+        spreadsheet_id, [rango], value_render_option="UNFORMATTED_VALUE"
+    )
+    value_ranges = result.get("valueRanges", [])
+    return value_ranges[0].get("values", []) if value_ranges else []
+
+
+def _valor_fila(row, index):
+    return row[index] if index < len(row) else ""
+
+
+def _fecha_hoja(value):
+    if isinstance(value, (int, float)):
+        return date(1899, 12, 30) + timedelta(days=round(float(value)))
+    return parse_sheet_date(value)
+
+
+def _resolver_fecha_y_encabezado(rows, target_date, sheet_name):
+    indice_fecha = next(
+        (
+            index for index, row in enumerate(rows)
+            if _fecha_hoja(_valor_fila(row, 0)) == target_date
+        ),
+        None,
+    )
+    if indice_fecha is None:
+        raise ValueError(f"No hay una fila con {target_date:%d/%m/%Y} en {sheet_name}.")
+    indice_encabezado = next(
+        (
+            index for index in range(indice_fecha - 1, -1, -1)
+            if _fecha_hoja(_valor_fila(rows[index], 0)) is None
+            and any(
+                isinstance(_valor_fila(rows[index], col), str)
+                and _valor_fila(rows[index], col).strip()
+                for col in range(1, 6)
+            )
+        ),
+        None,
+    )
+    if indice_encabezado is None:
+        raise ValueError(f"No encontré encabezados antes de {target_date:%d/%m/%Y} en {sheet_name}.")
+    return indice_fecha, indice_encabezado
+
+
+def _categoria_celda(nombre, letra, usuario="Facundo"):
+    clave = str(nombre or "").strip().casefold()
+    if not clave:
+        return None
+    if clave in {"trabajo", "personal"}:
+        return {"categoria": "Trabajo", "estado": "Z16", "excluir": True}
+    if clave == "papá":
+        return {"categoria": "Trabajo", "estado": "Z17", "excluir": True}
+    if clave == "extracurricular":
+        return {"categoria": "Extracurricular", "estado": "Z18", "excluir": True}
+    if clave in {"estudio", "total"}:
+        return None
+    estado_por_columna = (
+        IVAN_ESTADO_POR_COLUMNA
+        if usuario == "Iván"
+        else FACUNDO_ESTADO_POR_COLUMNA
+    )
+    estado = estado_por_columna.get(letra)
+    return {"categoria": "Estudio", "estado": estado, "excluir": False}
+
+
+def _configurar_usuario_facundo(target_date, rows=None):
+    rows = rows if rows is not None else _cargar_grilla_materias(
+        st.secrets["sheet_id"], SHEET_FACUNDO, "J"
+    )
+    indice_fecha, indice_header = _resolver_fecha_y_encabezado(
+        rows, target_date, SHEET_FACUNDO
+    )
+    row_number = indice_fecha + 1
+    header = rows[indice_header]
+    materias = {}
+    for index, letra in enumerate(("B", "C", "D", "E", "F"), start=1):
+        nombre = str(_valor_fila(header, index) or "").strip()
+        detalle = _categoria_celda(nombre, letra)
+        if not nombre or not detalle or not detalle["estado"]:
+            continue
+        materias[nombre] = {
+            "time": f"'{SHEET_FACUNDO}'!{letra}{row_number}",
+            "est": f"'{SHEET_MARCAS}'!{detalle['estado']}",
+            **{key: value for key, value in detalle.items() if key != "estado"},
+        }
+    for index, letra in ((7, "H"), (8, "I")):
+        nombre = str(_valor_fila(header, index) or "").strip()
+        detalle = _categoria_celda(nombre, letra)
+        if not nombre or not detalle or not detalle["estado"] or detalle["categoria"] == "Estudio":
+            continue
+        materias[nombre] = {
+            "time": f"'{SHEET_FACUNDO}'!{letra}{row_number}",
+            "est": f"'{SHEET_MARCAS}'!{detalle['estado']}",
+            **{key: value for key, value in detalle.items() if key != "estado"},
+        }
+    return row_number, materias
+
+
+def _configurar_usuario_ivan(target_date, rows=None):
+    rows = rows if rows is not None else _cargar_grilla_materias(
+        st.secrets["sheet_id"], SHEET_IVAN, "G"
+    )
+    try:
+        indice_fecha, indice_header = _resolver_fecha_y_encabezado(
+            rows, target_date, SHEET_IVAN
+        )
+    except ValueError as error:
+        if "No hay una fila con" in str(error):
+            return None, {}
+        raise
+    row_number = indice_fecha + 1
+    header = rows[indice_header]
+    materias = {}
+    for index, letra in enumerate(("B", "C", "D", "E", "F"), start=1):
+        nombre = str(_valor_fila(header, index) or "").strip()
+        detalle = _categoria_celda(nombre, letra, usuario="Iván")
+        if not nombre or not detalle or detalle["categoria"] != "Estudio" or not detalle["estado"]:
+            continue
+        materias[nombre] = {
+            "time": f"'{SHEET_IVAN}'!{letra}{row_number}",
+            "est": f"'{SHEET_MARCAS}'!{detalle['estado']}",
+            "categoria": "Estudio",
+        }
+    return row_number, materias
 
 # CELDAS UNICAS Y FIJAS PARA EL OBJETIVO DE CADA UNO (EN MINUTOS)
 RANGO_OBJ_IVAN = f"'{SHEET_MARCAS}'!O2"
@@ -438,46 +593,36 @@ RANGO_OBJ_FACU = f"'{SHEET_MARCAS}'!P2"
 def get_day_config(target_date=None):
     if target_date is None:
         target_date = _argentina_now_global().date()
-    
-    delta = (target_date - FECHA_BASE).days
-    time_row = FILA_BASE + delta
-    time_row2 = FILA_BASE2 + delta
-    
+    time_row2, materias_facundo = _configurar_usuario_facundo(target_date)
+    time_row, materias_ivan = _configurar_usuario_ivan(target_date)
     users_dict = {
-        "Facundo": {
-            "Estadística I":     {"time": f"'{SHEET_FACUNDO}'!B{time_row2}", "est": f"'{SHEET_MARCAS}'!Z10"},
-            "Estadística II":    {"time": f"'{SHEET_FACUNDO}'!C{time_row2}", "est": f"'{SHEET_MARCAS}'!Z14"},
-            "Historia":          {"time": f"'{SHEET_FACUNDO}'!D{time_row2}", "est": f"'{SHEET_MARCAS}'!Z4"},
-            "Int. Contabilidad": {"time": f"'{SHEET_FACUNDO}'!E{time_row2}", "est": f"'{SHEET_MARCAS}'!Z5"},
-            "Derecho Público":   {"time": f"'{SHEET_FACUNDO}'!F{time_row2}", "est": f"'{SHEET_MARCAS}'!Z6"},
-            "Personal":          {"time": f"'{SHEET_FACUNDO}'!H{time_row2}", "est": f"'{SHEET_MARCAS}'!Z16", "excluir": True},
-            "Papá":              {"time": f"'{SHEET_FACUNDO}'!I{time_row2}", "est": f"'{SHEET_MARCAS}'!Z17", "excluir": True},
-        },
-        "Iván": {
-            "Física":   {"time": f"'{SHEET_IVAN}'!B{time_row}", "est": f"'{SHEET_MARCAS}'!Z8"},
-            "Análisis": {"time": f"'{SHEET_IVAN}'!C{time_row}", "est": f"'{SHEET_MARCAS}'!Z9"},
-            "Álgebra":  {"time": f"'{SHEET_IVAN}'!D{time_row}", "est": f"'{SHEET_MARCAS}'!Z13"},
-        }
+        "Facundo": materias_facundo,
+        "Iván": materias_ivan,
     }
     
     return {
         "TIME_ROW": time_row,
+        "TIME_ROW_FACUNDO": time_row2,
         "USERS": users_dict,
     }
 
 # ------------------ CARGA UNIFICADA DE DATOS ------------------
-@st.cache_data()
+@st.cache_data(ttl=30)
 def cargar_datos_unificados(fecha_str):
     target_date = datetime.strptime(fecha_str, "%Y-%m-%d").date()
     cfg = get_day_config(target_date)
     USERS_LOCAL = cfg["USERS"]
+    filas_facu = _cargar_grilla_materias(
+        st.secrets["sheet_id"], SHEET_FACUNDO, "J"
+    )
+    filas_ivan = _cargar_grilla_materias(
+        st.secrets["sheet_id"], SHEET_IVAN, "G"
+    )
     
     all_ranges = []
     mapa_indices = {
         "materias": {},
         "objs": {},
-        "hist_facu": None,
-        "hist_ivan": None,
         "tiempos_ultimos_7_dias": {},
     }
     idx = 0
@@ -506,18 +651,6 @@ def cargar_datos_unificados(fecha_str):
                 mapa_indices["tiempos_ultimos_7_dias"][usuario][materia].append(idx)
                 idx += 1
 
-    # RANGOS PARA MAPEAR HISTORIAL POR FECHAS (COLUMNAS A HASTA G)
-    delta_today = (target_date - FECHA_BASE).days
-
-    row_end_facu = FILA_BASE2 + delta_today
-    range_hist_facu = f"'{SHEET_FACUNDO}'!A15:G{row_end_facu + 10}"
-
-    row_end_ivan = FILA_BASE + delta_today
-    range_hist_ivan = f"'{SHEET_IVAN}'!A5:G{row_end_ivan + 10}"
-
-    all_ranges.append(range_hist_facu); mapa_indices["hist_facu"] = idx; idx += 1
-    all_ranges.append(range_hist_ivan); mapa_indices["hist_ivan"] = idx; idx += 1
-
     try:
         res = sheets_batch_get(st.secrets["sheet_id"], all_ranges)
     except Exception as e:
@@ -532,35 +665,65 @@ def cargar_datos_unificados(fecha_str):
         if not rows: return default
         return rows[0][0] if rows[0] else default
 
-    def get_hist_by_date(i, target_date_obj, default_len=30):
-        if i >= len(values): return [0.0] * default_len
-        vr = values[i]
-        rows = vr.get("values", [])
-        
-        date_map = {}
-        for r in rows:
-            if not r: continue
-            col_a = r[0] if len(r) > 0 else ""
-            col_g = r[6] if len(r) > 6 else "0"
-            dt = parse_sheet_date(col_a)
-            if dt:
-                date_map[dt] = parse_float_or_zero(col_g)
+    def construir_historial(rows, es_facundo):
+        historial_estudio = {}
+        historial_trabajo = {}
+        historial_extra = {}
+        header = None
+        for row in rows:
+            fecha = _fecha_hoja(_valor_fila(row, 0))
+            if fecha is None:
+                if any(str(_valor_fila(row, col)).strip() for col in range(1, 6)):
+                    header = row
+                continue
+            if fecha > target_date or header is None:
+                continue
 
-        if date_map:
-            res_list = []
-            start_date = target_date_obj - timedelta(days=default_len - 1)
-            for d_offset in range(default_len):
-                d = start_date + timedelta(days=d_offset)
-                res_list.append(date_map.get(d, 0.0))
-            return res_list
+            segundos_estudio = 0
+            for col_index in range(1, 6):
+                nombre = str(_valor_fila(header, col_index) or "").strip()
+                categoria = _categoria_celda(
+                    nombre,
+                    "BCDEF"[col_index - 1],
+                    usuario="Facundo" if es_facundo else "Iván",
+                )
+                if categoria and categoria["categoria"] == "Estudio":
+                    segundos_estudio += parse_time_cell_to_seconds(
+                        _valor_fila(row, col_index)
+                    )
 
-        float_list = []
-        for r in rows:
-            val = r[6] if len(r) > 6 else (r[0] if r else "0")
-            float_list.append(parse_float_or_zero(val))
-        while len(float_list) < default_len:
-            float_list.insert(0, 0.0)
-        return float_list[-default_len:]
+            segundos_trabajo = 0
+            segundos_extra = 0
+            if es_facundo:
+                for col_index, letra in ((7, "H"), (8, "I")):
+                    nombre = str(_valor_fila(header, col_index) or "").strip()
+                    categoria = _categoria_celda(nombre, letra)
+                    segundos = parse_time_cell_to_seconds(
+                        _valor_fila(row, col_index)
+                    )
+                    if categoria and categoria["categoria"] == "Trabajo":
+                        segundos_trabajo += segundos
+                    elif categoria and categoria["categoria"] == "Extracurricular":
+                        segundos_extra += segundos
+
+            historial_estudio[fecha] = segundos_estudio
+            historial_trabajo[fecha] = segundos_trabajo
+            historial_extra[fecha] = segundos_extra
+
+        inicio = target_date - timedelta(days=29)
+        horas_estudio = [
+            historial_estudio.get(inicio + timedelta(days=offset), 0) / 3600
+            for offset in range(30)
+        ]
+        horas_trabajo = [
+            historial_trabajo.get(inicio + timedelta(days=offset), 0) / 3600
+            for offset in range(30)
+        ]
+        horas_extra = [
+            historial_extra.get(inicio + timedelta(days=offset), 0) / 3600
+            for offset in range(30)
+        ]
+        return historial_estudio, historial_trabajo, historial_extra, horas_estudio, horas_trabajo, horas_extra
 
     data_usuarios = {u: {"estado": {}, "tiempos": {}} for u in USERS_LOCAL}
     materia_en_curso = None
@@ -599,26 +762,22 @@ def cargar_datos_unificados(fecha_str):
             )
             tiempos_ultimos_7_dias[usuario][materia] = total_materia
 
-    hist_facu_idx = mapa_indices["hist_facu"]
-    hist_ivan_idx = mapa_indices["hist_ivan"]
-    hist_facu_vals = get_hist_by_date(hist_facu_idx, target_date)
-    hist_ivan_vals = get_hist_by_date(hist_ivan_idx, target_date)
-
-    def get_historial_diario(i):
-        historial = {}
-        if i < len(values):
-            for row in values[i].get("values", []):
-                if not row:
-                    continue
-                fecha = parse_sheet_date(row[0] if row else "")
-                if fecha is None or fecha > target_date:
-                    continue
-                valor_g = row[6] if len(row) > 6 else ""
-                historial[fecha] = parse_historial_study_seconds(valor_g)
-        return historial
-
-    historial_diario_facu = get_historial_diario(hist_facu_idx)
-    historial_diario_ivan = get_historial_diario(hist_ivan_idx)
+    (
+        historial_diario_facu,
+        historial_trabajo_facu,
+        historial_extra_facu,
+        hist_facu_vals,
+        hist_trabajo_facu_vals,
+        hist_extra_facu_vals,
+    ) = construir_historial(filas_facu, True)
+    (
+        historial_diario_ivan,
+        _,
+        _,
+        hist_ivan_vals,
+        _,
+        _,
+    ) = construir_historial(filas_ivan, False)
 
     if "usuario_seleccionado" in st.session_state:
         st.session_state["materia_activa"] = materia_en_curso
@@ -629,8 +788,12 @@ def cargar_datos_unificados(fecha_str):
         "objs": objs,
         "hist_facu": hist_facu_vals,
         "hist_ivan": hist_ivan_vals,
+        "hist_trabajo_facu": hist_trabajo_facu_vals,
+        "hist_extracurricular_facu": hist_extra_facu_vals,
         "historial_diario_facu": historial_diario_facu,
         "historial_diario_ivan": historial_diario_ivan,
+        "historial_trabajo_facu": historial_trabajo_facu,
+        "historial_extracurricular_facu": historial_extra_facu,
         "tiempos_ultimos_7_dias": tiempos_ultimos_7_dias,
     }
 
@@ -649,10 +812,14 @@ def start_materia_callback(usuario, materia):
         info = cfg["USERS"][usuario][materia]
         
         now_str = ahora_str()
-        updates = [(info["est"], now_str)] + [
-            (m_datos["est"], "")
-            for m_datos in cfg["USERS"][usuario].values()
-            if m_datos is not None and m_datos is not info
+        estados_conocidos = ESTADOS_FACUNDO if usuario == "Facundo" else ESTADOS_IVAN
+        rangos_estado = tuple(dict.fromkeys(
+            [m_datos["est"] for m_datos in cfg["USERS"][usuario].values()]
+            + list(estados_conocidos)
+        ))
+        updates = [
+            (rango, now_str if rango == info["est"] else "")
+            for rango in rangos_estado
         ]
         batch_write(updates)
         st.session_state["materia_activa"] = materia
@@ -691,22 +858,37 @@ def stop_materia_callback(usuario, materia):
             pedir_rerun()
             return
 
-        midnight = datetime.combine(inicio.date() + timedelta(days=1), dt_time(0,0)).replace(tzinfo=inicio.tzinfo)
         partes = []
-        if inicio.date() == fin.date():
-            partes.append((inicio, fin))
-        else:
-            partes.append((inicio, midnight))
-            partes.append((midnight, fin))
+        cursor = inicio
+        while cursor.date() < fin.date():
+            medianoche = datetime.combine(
+                cursor.date() + timedelta(days=1), dt_time(0, 0)
+            ).replace(tzinfo=cursor.tzinfo)
+            partes.append((cursor, medianoche))
+            cursor = medianoche
+        if cursor < fin:
+            partes.append((cursor, fin))
 
         updates = []
         for (p_inicio, p_fin) in partes:
             segs = int((p_fin - p_inicio).total_seconds())
-            base_correcta = FILA_BASE2 if usuario == "Facundo" else FILA_BASE
-            target_row = base_correcta + (p_inicio.date() - FECHA_BASE).days
-            
-            current_time_range = cfg["USERS"][usuario][materia]["time"]
-            time_cell_for_row = replace_row_in_range(current_time_range, target_row)
+            cfg_fecha = get_day_config(p_inicio.date())
+            materias_fecha = cfg_fecha["USERS"][usuario]
+            info_fecha = materias_fecha.get(materia)
+            categoria = cfg["USERS"][usuario][materia].get("categoria", "Estudio")
+            if info_fecha is None and categoria in {"Trabajo", "Extracurricular"}:
+                info_fecha = next(
+                    (
+                        candidate for candidate in materias_fecha.values()
+                        if candidate.get("categoria") == categoria
+                    ),
+                    None,
+                )
+            if info_fecha is None:
+                raise ValueError(
+                    f"No hay una columna para {materia!r} el {p_inicio.date():%d/%m/%Y}."
+                )
+            time_cell_for_row = info_fecha["time"]
             
             try:
                 res2 = sheets_batch_get(st.secrets["sheet_id"], [time_cell_for_row])
@@ -789,6 +971,15 @@ def main():
                 break
 
     usuario_estudiando = materia_en_curso is not None
+    info_materia_activa = (
+        USERS_LOCAL[USUARIO_ACTUAL].get(materia_en_curso, {})
+        if materia_en_curso else {}
+    )
+    categoria_activa = info_materia_activa.get("categoria", "Estudio")
+    tiene_extracurricular = USUARIO_ACTUAL == "Facundo" and any(
+        info.get("categoria") == "Extracurricular"
+        for info in USERS_LOCAL[USUARIO_ACTUAL].values()
+    )
     materia_otro = next((m for m, v in datos[OTRO_USUARIO]["estado"].items() if str(v).strip() != ""), "")
     otro_estudiando = materia_otro != ""
 
@@ -896,6 +1087,22 @@ def main():
 
     total_min = total_segs / 60
     total_hms = segundos_a_hms(total_segs)
+    materias_extra = [
+        materia for materia, info in USERS_LOCAL[USUARIO_ACTUAL].items()
+        if info.get("categoria") == "Extracurricular"
+    ]
+    extracurricular_seg = sum(
+        hms_a_segundos(datos[USUARIO_ACTUAL]["tiempos"][materia])
+        for materia in materias_extra
+    )
+    if categoria_activa == "Extracurricular":
+        extracurricular_seg += max(0, tiempo_anadido_seg)
+    objetivo_extracurricular_seg = 60 * 60
+    extracurricular_pct = min(
+        extracurricular_seg / objetivo_extracurricular_seg, 1.0
+    ) * 100
+    extracurricular_hms = segundos_a_hms(extracurricular_seg)
+    objetivo_extracurricular_hms = segundos_a_hms(objetivo_extracurricular_seg)
     historial_diario_usuario = (
         datos_globales["historial_diario_facu"]
         if USUARIO_ACTUAL == "Facundo"
@@ -1010,6 +1217,19 @@ def main():
             </div>
         """, unsafe_allow_html=True)
 
+        if tiene_extracurricular:
+            st.markdown(f"""
+                <div style="background-color:#1e1e1e; padding:15px; border-radius:10px; margin-top:10px;">
+                    <div style="display:flex; justify-content:space-between; color:#c3c8ce; margin-bottom:8px;">
+                        <span>Extracurricular</span>
+                        <span>{extracurricular_hms} / {objetivo_extracurricular_hms}</span>
+                    </div>
+                    <div style="width:100%; background-color:#333; border-radius:10px; height:8px;">
+                        <div class="progress-light-sweep" style="width:{extracurricular_pct}%; background-color:{COLOR_PRINCIPAL}; height:100%; border-radius:10px; transition:width .5s;"></div>
+                    </div>
+                </div>
+            """, unsafe_allow_html=True)
+
         if usuario_estudiando:
             st.markdown(generar_particulas(COLOR_PRINCIPAL), unsafe_allow_html=True)
         else:
@@ -1059,6 +1279,36 @@ def main():
                 </div>
             </div>
         """, unsafe_allow_html=True)
+
+        if tiene_extracurricular:
+            valores_extra_heatmap = list(
+                datos_globales["hist_extracurricular_facu"]
+            )
+            if valores_extra_heatmap:
+                valores_extra_heatmap[-1] = extracurricular_seg / 3600
+            max_extra = max(valores_extra_heatmap) if valores_extra_heatmap else 0
+            max_extra = max_extra if max_extra > 0 else 1
+            celdas_extra_html = ""
+            for valor in valores_extra_heatmap:
+                if valor <= 0:
+                    nivel = 0
+                else:
+                    proporcion = valor / max_extra
+                    nivel = min(9, max(1, int(proporcion * 9 + 0.999)))
+                color_celda = PALETTE[nivel]
+                etiqueta = f"{valor:.1f} h" if valor != int(valor) else f"{int(valor)} h"
+                celdas_extra_html += (
+                    f'<div class="heatmap-cell" style="background-color:{color_celda}; '
+                    f'width:25px; height:25px; border-radius:4px;" title="{etiqueta}"></div>'
+                )
+            st.markdown(f"""
+                <div style="background-color:#1e1e1e; padding:15px; border-radius:10px; margin-top:10px;">
+                    <div style="color:#a3adb7; font-size:.9rem; margin-bottom:8px;">Extracurricular · últimos 30 días</div>
+                    <div style="display:grid; grid-template-columns:repeat(10,25px); grid-template-rows:repeat(3,25px); gap:5px; justify-content:center;">
+                        {celdas_extra_html}
+                    </div>
+                </div>
+            """, unsafe_allow_html=True)
 
         st.markdown(f"""
             <div class="record-grid">
@@ -1175,7 +1425,12 @@ def main():
             tiempo_total_seg += max(0, tiempo_anadido_seg)
 
         tiempo_display = segundos_a_hms(tiempo_total_seg)
-        badge_html = f'<div class="status-badge status-active">{emoji_principal} Estudiando...</div>' if en_curso else ''
+        estado_visible = {
+            "Estudio": "Estudiando...",
+            "Trabajo": "Trabajando...",
+            "Extracurricular": "Extracurricular...",
+        }.get(USERS_LOCAL[USUARIO_ACTUAL][materia].get("categoria", "Estudio"), "Estudiando...")
+        badge_html = f'<div class="status-badge status-active">{emoji_principal} {estado_visible}</div>' if en_curso else ''
         
         html_card = f"""<div class="materia-card"><div class="materia-title">{materia}</div>{badge_html}<div class="materia-time">{tiempo_display}</div></div>"""
 
@@ -1241,3 +1496,4 @@ if __name__ == "__main__":
         if st.sidebar.button("Reiniciar sesión"):
             st.session_state.clear()
             st.rerun()
+
