@@ -4,6 +4,8 @@ import time
 import requests
 from datetime import datetime, date, timedelta, time as dt_time
 import streamlit as st
+from streamlit_autorefresh import st_autorefresh
+from html import escape as html_escape
 from google.oauth2 import service_account
 from google.auth.transport.requests import AuthorizedSession
 from requests.exceptions import RequestException
@@ -938,7 +940,9 @@ def main():
     if "usuario_seleccionado" not in st.session_state or st.session_state["usuario_seleccionado"] not in ["Facundo", "Iván"]:
         st.error("Error: Usuario no seleccionado.")
         st.stop()
-        
+
+    st_autorefresh(interval=15_000, debounce=True, key="estudio-live-refresh")
+
     hoy_str = _argentina_now_global().strftime("%Y-%m-%d")
     datos_globales = cargar_datos_unificados(hoy_str)
     
@@ -1032,12 +1036,38 @@ def main():
 
     # --- CÁLCULOS DEL OTRO USUARIO ---
     tiempo_otro_hms = ""
+    tiempo_otro_hoy_hms = ""
+    texto_actividad_otro = ""
+    materia_otro_html = html_escape(materia_otro)
     if otro_estudiando:
         try:
+            ahora_otro = _argentina_now_global()
             inicio_otro = parse_datetime(datos[OTRO_USUARIO]["estado"][materia_otro])
-            tiempo_otro_seg = int((_argentina_now_global() - inicio_otro).total_seconds())
+            tiempo_otro_seg = max(0, int((ahora_otro - inicio_otro).total_seconds()))
             tiempo_otro_hms = segundos_a_hms(tiempo_otro_seg)
-        except:
+
+            inicio_hoy_otro = datetime.combine(
+                ahora_otro.date(), dt_time.min
+            ).replace(tzinfo=ahora_otro.tzinfo)
+            inicio_contable_hoy = max(inicio_otro, inicio_hoy_otro)
+            guardado_hoy = hms_a_segundos(
+                datos[OTRO_USUARIO]["tiempos"].get(materia_otro, "00:00:00")
+            )
+            tiempo_otro_hoy_seg = guardado_hoy + max(
+                0, int((ahora_otro - inicio_contable_hoy).total_seconds())
+            )
+            tiempo_otro_hoy_hms = segundos_a_hms(tiempo_otro_hoy_seg)
+
+            categoria_otro = USERS_LOCAL[OTRO_USUARIO].get(
+                materia_otro, {}
+            ).get("categoria", "Estudio")
+            if categoria_otro == "Trabajo":
+                texto_actividad_otro = "está trabajando"
+            elif categoria_otro == "Extracurricular":
+                texto_actividad_otro = f"está haciendo {materia_otro_html}"
+            else:
+                texto_actividad_otro = f"está estudiando {materia_otro_html}"
+        except Exception:
             otro_estudiando = False
 
     tiempo_anadido_seg = 0
@@ -1340,8 +1370,14 @@ def main():
                     align-items: center;
                     justify-content: space-between;
                 ">
-                    <span>
-                        <strong>{OTRO_USUARIO}:</strong> {materia_otro} hace <span style="color: {COLOR_PRINCIPAL}; font-family: 'Courier New', monospace; font-weight: bold;">{tiempo_otro_hms}</span>
+                    <span style="display:flex; flex-direction:column; gap:3px;">
+                        <span>
+                            <strong>{html_escape(OTRO_USUARIO)}</strong> {texto_actividad_otro} hace
+                            <span style="color:{COLOR_PRINCIPAL}; font-family:'Courier New',monospace; font-weight:bold;">{tiempo_otro_hms}</span>
+                        </span>
+                        <span style="color:#a3adb7; font-size:.82rem;">
+                            Hoy en {materia_otro_html} · {tiempo_otro_hoy_hms}
+                        </span>
                     </span>
                     <span>{emoji_principal}</span>
                 </div>
