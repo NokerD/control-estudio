@@ -18,7 +18,7 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 if "current_page" not in st.session_state:
     st.session_state.current_page = "estudio" 
-    st.session_state.clear_cache_estudio = True # Bandera para limpiar el caché al inicio
+    st.session_state.clear_cache_estudio = True # Bandera para limpiar el caché al inici
 if "usuario_seleccionado" not in st.session_state:
     st.session_state.usuario_seleccionado = None
 if "auto_login_done" not in st.session_state:
