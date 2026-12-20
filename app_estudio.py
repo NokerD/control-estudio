@@ -1037,6 +1037,7 @@ def main():
     tiempo_otro_hoy_hms = ""
     texto_actividad_otro = ""
     materia_otro_html = html_escape(materia_otro)
+    detalle_materia_otro_html = f" {materia_otro_html}"
     if otro_estudiando:
         try:
             ahora_otro = _argentina_now_global()
@@ -1061,6 +1062,7 @@ def main():
             ).get("categoria", "Estudio")
             if categoria_otro == "Trabajo":
                 texto_actividad_otro = "está trabajando"
+                detalle_materia_otro_html = ""
             elif categoria_otro == "Extracurricular":
                 texto_actividad_otro = "está estudiando"
             else:
@@ -1365,7 +1367,7 @@ def main():
                     color:#d8d8d8;
                     font-size:.95rem;
                 ">
-                    <strong>{html_escape(OTRO_USUARIO)} {texto_actividad_otro}</strong> {materia_otro_html}
+                    <strong>{html_escape(OTRO_USUARIO)} {texto_actividad_otro}</strong>{detalle_materia_otro_html}
                     <span style="color:#888;">hace {tiempo_otro_hms} · hoy {tiempo_otro_hoy_hms}</span>
                 </div>
             """, unsafe_allow_html=True)
