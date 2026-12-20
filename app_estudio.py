@@ -1284,7 +1284,7 @@ def main():
 
             color_celda = PALETTE[level]
             val_str = f"{int(val)} hs" if val == int(val) else f"{val:.1f} hs"
-            cells_html += f'<div class="heatmap-cell" style="background-color: {color_celda}; width: 25px; height: 25px; border-radius: 4px;" title="{val_str}"></div>'
+            cells_html += f'<div class="heatmap-cell" style="background-color: {color_celda}; width: 25px; height: 25px; border-radius: 4px;"></div>'
 
         st.markdown(f"""
             <div style="
@@ -1328,7 +1328,7 @@ def main():
                 etiqueta = f"{valor:.1f} h" if valor != int(valor) else f"{int(valor)} h"
                 celdas_extra_html += (
                     f'<div class="heatmap-cell" style="background-color:{color_celda}; '
-                    f'width:25px; height:25px; border-radius:4px;" title="{etiqueta}"></div>'
+                    f'width:25px; height:25px; border-radius:4px;"></div>'
                 )
             st.markdown(f"""
                 <div style="background-color:#1e1e1e; padding:15px; border-radius:10px; margin-top:10px;">
