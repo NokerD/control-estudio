@@ -1,4 +1,5 @@
 import re
+import markdown
 import json
 import time
 import requests
@@ -21,37 +22,37 @@ except Exception:
     except Exception:
         pytz = None
 
-def cargar_estilos(color_principal="#00e676", color_principal_rgba="rgba(0, 230, 118, 0.2)"):
+def cargar_estilos(
+    color_principal="#00e676",
+    color_principal_rgba="rgba(0, 230, 118, 0.2)",
+):
     st.markdown(f"""
         <style>
         /* Forzar modo oscuro permanente */
         .stApp {{
+            --temporizador-acento: {color_principal};
+            --temporizador-acento-rgba: {color_principal_rgba};
             background-color: #0e1117 !important;
             color: #ffffff !important;
+        }}
+
+        * {{
+            scrollbar-width: none !important;
+            -ms-overflow-style: none !important;
+        }}
+        *::-webkit-scrollbar {{
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
         }}
 
         div[data-testid="stMainBlockContainer"],
         div[data-testid="stAppViewBlockContainer"],
         .block-container {{
             padding-top: 3rem !important;
+            padding-bottom: calc(100vh + 8rem) !important;
         }}
-
-        .st-key-selector_materia_rapido {{
-            --primary-color: {color_principal} !important;
-            --st-primary-color: {color_principal} !important;
-            accent-color: {color_principal} !important;
-        }}
-        div[data-testid="stSlider"] .react-aria-SliderThumb,
-        div[data-testid="stSlider"] [class*="e23vpic3"] {{
-            background-color: {color_principal} !important;
-            border-color: {color_principal} !important;
-            width: 24px !important;
-            height: 24px !important;
-        }}
-        div[data-testid="stSliderThumbValue"] {{
-            color: {color_principal} !important;
-        }}
-
+        
         html, body, [class*="css"] {{ font-size: 18px !important; }}
         h1 {{ font-size: 2.5rem !important; }}
         h2 {{ font-size: 2rem !important; }}
@@ -77,23 +78,6 @@ def cargar_estilos(color_principal="#00e676", color_principal_rgba="rgba(0, 230,
             margin-bottom: 15px; 
         }}
 
-        .status-badge {{ display: inline-block; padding: 5px 10px; border-radius: 12px; font-size: 0.9rem; font-weight: bold; margin-bottom: 10px; }}
-        .status-active {{ background-color: {color_principal_rgba}; color: {color_principal}; border: 1px solid {color_principal}; }}
-
-        div.stButton > button {{ font-size: 1.2rem !important; font-weight: bold !important; border-radius: 12px !important; }}
-        .btn-grande div[data-testid="stButton"] button {{ height: 3.5rem !important; }}
-
-        div[data-testid="stColumns"] {{ align-items: flex-start !important; }}
-
-        /* ESTILO DEL HEATMAP (GITHUB) */
-        .heatmap-cell {{
-            transition: filter 0.15s ease;
-        }}
-        .heatmap-cell:hover {{
-            filter: brightness(1.3);
-            cursor: pointer;
-        }}
-
         @keyframes progressBarLightSweep {{
             0% {{ transform: translateX(-160%) skewX(-20deg); opacity: 0; }}
             12% {{ transform: translateX(-160%) skewX(-20deg); opacity: 0; }}
@@ -101,12 +85,69 @@ def cargar_estilos(color_principal="#00e676", color_principal_rgba="rgba(0, 230,
             78% {{ transform: translateX(420%) skewX(-20deg); opacity: 0.6; }}
             90%, 100% {{ transform: translateX(650%) skewX(-20deg); opacity: 0; }}
         }}
-        .progress-light-sweep {{
+        .plan-progress-row {{ margin-top: 14px; }}
+        .plan-progress-header {{
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            color: #d8d8d8;
+            font-size: 0.92rem;
+            margin-bottom: 6px;
+        }}
+        .plan-progress-label {{ font-weight: 600; }}
+        .plan-progress-meta {{ color: #888; white-space: nowrap; }}
+        .total-time-row {{
+            width: 100%;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            margin-top: 12px;
+        }}
+        .total-time-value {{
+            font-size: 2.2rem;
+            font-weight: bold;
+            color: #fff;
+            line-height: 1;
+        }}
+        .timer-summary-card {{
+            background-color: #1e1e1e;
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+        }}
+        .timer-estimate {{
+            color: #888;
+            margin-top: 12px;
+        }}
+        .other-user-card {{
+            background-color: #1e1e1e;
+            margin: 12px 0;
+            padding: 10px 15px;
+            border-radius: 10px;
+            border-left: 4px solid #9aa0a6;
+            color: #d8d8d8;
+            font-size: .95rem;
+        }}
+        .other-user-card span {{ color: #888; }}
+        .plan-progress-track {{
+            width: 100%;
+            height: 10px;
+            background-color: #333;
+            border-radius: 10px;
+            overflow: hidden;
+        }}
+        .plan-progress-fill {{
+            height: 100%;
+            border-radius: 10px;
+            transition: width 0.5s;
+        }}
+        .plan-progress-fill.progress-light-sweep {{
             position: relative;
             overflow: hidden;
             isolation: isolate;
         }}
-        .progress-light-sweep::after {{
+        .plan-progress-fill.progress-light-sweep::after {{
             content: "";
             position: absolute;
             top: -55%;
@@ -127,7 +168,7 @@ def cargar_estilos(color_principal="#00e676", color_principal_rgba="rgba(0, 230,
             z-index: 2;
         }}
         @media (prefers-reduced-motion: reduce) {{
-            .progress-light-sweep::after {{
+            .plan-progress-fill.progress-light-sweep::after {{
                 animation: none !important;
             }}
         }}
@@ -136,28 +177,197 @@ def cargar_estilos(color_principal="#00e676", color_principal_rgba="rgba(0, 230,
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 10px;
-            margin-top: 14px;
+            margin-top: 7px;
+        }}
+        .record-grid-combined {{
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }}
+        .record-grid-combined .record-card {{
+            grid-column: 1 / -1;
+            width: calc(50% - 5px);
+            box-sizing: border-box;
+            justify-self: center;
+        }}
+        .record-grid-combined.record-grid-reviews {{
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }}
+        .record-grid-combined.record-grid-reviews .record-card {{
+            grid-column: auto;
+            width: 100%;
+            justify-self: stretch;
         }}
         .record-card {{
             min-width: 0;
             padding: 12px 14px;
-            border: 1px solid #343942;
+            border: none;
             border-radius: 10px;
-            background: linear-gradient(145deg, #24262d, #1b1c21);
+            background: transparent;
         }}
-        .record-label {{ color: #969ba5; font-size: 0.76rem; letter-spacing: 0.06em; text-transform: uppercase; }}
-        .record-value {{ margin-top: 4px; color: #fff; font-size: 1.3rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }}
-        .record-detail {{ margin-top: 4px; color: #858a94; font-size: 0.78rem; }}
+        .record-summary {{
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            color: #fff;
+            font-size: 1.3rem;
+            font-weight: 700;
+            line-height: 1.2;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }}
         @media (max-width: 520px) {{
-            .record-grid {{ gap: 7px; }}
+            .record-grid {{ grid-template-columns: 1fr; gap: 7px; }}
+            .record-grid-combined {{ grid-template-columns: 1fr; }}
+            .record-grid-combined .record-card {{ width: 100%; }}
+            .record-grid-combined.record-grid-reviews {{ grid-template-columns: 1fr; }}
             .record-card {{ padding: 10px; }}
-            .record-value {{ font-size: 1.12rem; }}
-            .record-label, .record-detail {{ font-size: 0.7rem; }}
+            .record-summary {{ font-size: 1.12rem; }}
+            .total-time-value {{ font-size: 1.85rem; }}
         }}
+
+        .st-key-tarjeta-resumen {{
+            background-color: #1e1e1e;
+            padding: 15px;
+            border-radius: 10px;
+            position: relative;
+            z-index: 10;
+        }}
+
+        .st-key-selector_materia_rapido {{
+            --primary-color: {color_principal} !important;
+            --st-primary-color: {color_principal} !important;
+        }}
+        div[data-testid="stSlider"] .react-aria-SliderThumb,
+        div[data-testid="stSlider"] [class*="e23vpic3"] {{
+            background-color: {color_principal} !important;
+            border-color: {color_principal} !important;
+            width: 24px !important;
+            height: 24px !important;
+        }}
+        div[data-testid="stSliderThumbValue"] {{
+            color: {color_principal} !important;
+        }}
+
+        .st-key-selector_mapa_calor {{
+            --primary-color: {color_principal} !important;
+            --st-primary-color: {color_principal} !important;
+            accent-color: {color_principal} !important;
+            position: absolute !important;
+            top: 15px !important;
+            right: 15px !important;
+            z-index: 21 !important;
+            width: 24px !important;
+            height: 24px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }}
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] {{
+            --primary-color: {color_principal} !important;
+            --st-primary-color: {color_principal} !important;
+            accent-color: {color_principal} !important;
+            min-height: 24px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }}
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] label {{
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 24px !important;
+            height: 24px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }}
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] [class*="e1e6q2zh4"] {{
+            width: 24px !important;
+            height: 24px !important;
+            margin-top: 0 !important;
+            border: 2px solid {color_principal} !important;
+            border-radius: 50% !important;
+            background-color: #1e1e1e !important;
+            box-sizing: border-box !important;
+            box-shadow: 0 0 8px {color_principal_rgba} !important;
+        }}
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"]:has(input:checked) [class*="e1e6q2zh4"],
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] label[data-selected="true"] [class*="e1e6q2zh4"],
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] [aria-checked="true"] [class*="e1e6q2zh4"],
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] [class*="e1e6q2zh4"]:has(svg),
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] [class*="e1e6q2zh4"][aria-checked="true"],
+        .st-key-selector_mapa_calor [data-testid="stCheckbox"] [class*="e1e6q2zh4"][data-selected="true"] {{
+            border-color: {color_principal} !important;
+            background-color: {color_principal} !important;
+        }}
+        .st-key-selector_mapa_calor input[type="checkbox"] {{
+            -webkit-appearance: none !important;
+            appearance: none !important;
+            width: 24px !important;
+            height: 24px !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: 2px solid {color_principal} !important;
+            border-radius: 50% !important;
+            background-color: #1e1e1e !important;
+            box-shadow: 0 0 8px {color_principal_rgba} !important;
+            transition: background-color 0.25s ease, box-shadow 0.25s ease !important;
+            cursor: pointer !important;
+        }}
+        .st-key-selector_mapa_calor input[type="checkbox"]:checked {{
+            border-color: {color_principal} !important;
+            background-color: {color_principal} !important;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' d='m5 12 4 4L19 6'/%3E%3C/svg%3E") !important;
+            background-position: center !important;
+            background-repeat: no-repeat !important;
+            background-size: 16px 16px !important;
+        }}
+
+        .status-badge {{ display: inline-block; padding: 5px 10px; border-radius: 12px; font-size: 0.9rem; font-weight: bold; margin-bottom: 10px; }}
+        .status-active {{ background-color: {color_principal_rgba}; color: {color_principal}; border: 1px solid {color_principal}; }}
+
+        div.stButton > button {{ font-size: 1.2rem !important; font-weight: bold !important; border-radius: 12px !important; }}
+        .btn-grande div[data-testid="stButton"] button {{ height: 3.5rem !important; }}
+
+        div[data-testid="stColumns"] {{ align-items: flex-start !important; }}
+
+        /* ESTILO DEL HEATMAP (GITHUB) */
+        .heatmap-cell {{
+            width: 25.5px;
+            height: 25.5px;
+            border-radius: 4px;
+            transition: filter 0.15s ease;
+        }}
+        .heatmap-cell:hover {{
+            filter: brightness(1.3);
+            cursor: pointer;
+        }}
+        .heatmap-grid {{
+            display: grid;
+            grid-template-columns: repeat(10, 25.5px);
+            grid-template-rows: repeat(3, 25.5px);
+            gap: 5px;
+            justify-content: center;
+        }}
+        
         </style>
     """, unsafe_allow_html=True)
 
-def generar_particulas(color):
+
+
+def generar_particulas(color, cantidad):
+    cantidad = max(0, int(cantidad))
+    if cantidad == 0:
+        return ""
+
+    elementos = []
+    for indice in range(cantidad):
+        izquierda = 5 + (indice * 37) % 90
+        duracion = 4.5 + (indice % 8) * 0.45
+        demora = (indice % 9) * 0.55
+        elementos.append(
+            '<div class="particle" '
+            f'style="left:{izquierda}%; animation-duration:{duracion:.2f}s; '
+            f'animation-delay:{demora:.2f}s;"></div>'
+        )
+
     return """
     <style>
     .particles-container {
@@ -185,21 +395,14 @@ def generar_particulas(color):
         0% { transform: translateY(0) scale(1); opacity: 1; }
         100% { transform: translateY(-100vh) scale(0.5); opacity: 0; }
     }
-    .particle:nth-child(1) { left: 15%; animation-duration: 6s; animation-delay: 0s; }
-    .particle:nth-child(2) { left: 35%; animation-duration: 5s; animation-delay: 2s; }
-    .particle:nth-child(3) { left: 55%; animation-duration: 7s; animation-delay: 1s; }
-    .particle:nth-child(4) { left: 75%; animation-duration: 4.5s; animation-delay: 3s; }
-    .particle:nth-child(5) { left: 85%; animation-duration: 8s; animation-delay: 0.5s; }
-    .particle:nth-child(6) { left: 25%; animation-duration: 5.5s; animation-delay: 1.5s; }
-    .particle:nth-child(7) { left: 65%; animation-duration: 6.5s; animation-delay: 2.5s; }
     </style>
     <div class="particles-container">
-        <div class="particle"></div><div class="particle"></div>
-        <div class="particle"></div><div class="particle"></div>
-        <div class="particle"></div><div class="particle"></div>
-        <div class="particle"></div>
+        PARTICULAS_HTML
     </div>
-    """.replace("COLOR_PARTICULA", color)
+    """.replace("COLOR_PARTICULA", color).replace(
+        "PARTICULAS_HTML", "".join(elementos)
+    )
+
 
 def _argentina_now_global():
     if ZoneInfo is not None:
@@ -306,8 +509,10 @@ def parse_historial_study_seconds(value):
     return max(0, int(round(parse_float_or_zero(raw) * 3600)))
 
 
-def calcular_records_estudio(historial_diario, fecha_actual, segundos_hoy=0):
-    """Calcula los récords del año en curso."""
+def calcular_records_estudio(
+    historial_diario, fecha_actual, segundos_hoy=0, meta_racha_segundos=0
+):
+    """Obtiene los récords del año en curso con la meta de cada fecha."""
     inicio_anio = date(fecha_actual.year, 1, 1)
     dias = {
         fecha: max(0, int(segundos))
@@ -329,7 +534,19 @@ def calcular_records_estudio(historial_diario, fecha_actual, segundos_hoy=0):
     inicio_actual = None
     fecha_anterior = None
     for fecha in sorted(dias):
-        if dias[fecha] > 0:
+        if fecha < FECHA_CAMBIO_META_ESTUDIO:
+            meta_de_esa_fecha = META_ESTUDIO_ANTES_CAMBIO_SEG
+        elif fecha < FECHA_META_ESTUDIO_3H:
+            meta_de_esa_fecha = META_ESTUDIO_ENTRE_CAMBIOS_SEG
+        elif fecha < FECHA_META_ESTUDIO_4H:
+            meta_de_esa_fecha = META_ESTUDIO_DURANTE_3H_SEG
+        elif fecha < FECHA_META_ESTUDIO_0H:
+            meta_de_esa_fecha = META_ESTUDIO_HASTA_CERO_SEG
+        elif fecha < FECHA_META_ESTUDIO_4H_REACTIVADA:
+            meta_de_esa_fecha = META_ESTUDIO_DESDE_CAMBIO_SEG
+        else:
+            meta_de_esa_fecha = meta_racha_segundos
+        if dias[fecha] >= max(1, meta_de_esa_fecha):
             if fecha_anterior == fecha - timedelta(days=1):
                 racha_actual += 1
             else:
@@ -352,6 +569,7 @@ def calcular_records_estudio(historial_diario, fecha_actual, segundos_hoy=0):
         "diario_segundos": record_diario[1],
         "diario_fecha": record_diario[0],
     }
+
 
 def sanitize_key(s):
     return re.sub(r'[^a-zA-Z0-9_]', '_', s)
@@ -599,7 +817,7 @@ def get_day_config(target_date=None):
 
 # ------------------ CARGA UNIFICADA DE DATOS ------------------
 @st.cache_data(ttl=30)
-def cargar_datos_unificados(fecha_str):
+def _cargar_datos_unificados_base(fecha_str):
     target_date = datetime.strptime(fecha_str, "%Y-%m-%d").date()
     cfg = get_day_config(target_date)
     USERS_LOCAL = cfg["USERS"]
@@ -793,6 +1011,43 @@ def cargar_datos_unificados(fecha_str):
         "tiempos_ultimos_7_dias": tiempos_ultimos_7_dias,
     }
 
+
+@st.cache_data(ttl=10)
+def cargar_datos_unificados(fecha_str, usuario=None):
+    """Adapta las hojas de los dos usuarios al modelo del temporizador local."""
+    base = _cargar_datos_unificados_base(fecha_str)
+    usuario = usuario or st.session_state.get("usuario_seleccionado", "Facundo")
+    historial_estudio = (
+        base["historial_diario_facu"] if usuario == "Facundo"
+        else base["historial_diario_ivan"]
+    )
+    historial_trabajo = base["historial_trabajo_facu"] if usuario == "Facundo" else {}
+    historial_extra = base["historial_extracurricular_facu"] if usuario == "Facundo" else {}
+
+    def segundos_desde_horas(valores):
+        return [max(0, int(round(float(valor or 0) * 3600))) for valor in valores]
+
+    return {
+        **base,
+        "hist_facu": segundos_desde_horas(
+            base["hist_facu"] if usuario == "Facundo" else base["hist_ivan"]
+        ),
+        "hist_trabajo": segundos_desde_horas(
+            base["hist_trabajo_facu"] if usuario == "Facundo" else []
+        ),
+        "hist_extracurricular": segundos_desde_horas(
+            base["hist_extracurricular_facu"] if usuario == "Facundo" else []
+        ),
+        "historial_diario": historial_estudio,
+        "historial_trabajo_diario": historial_trabajo,
+        "historial_extracurricular_diario": historial_extra,
+        "historial_trabajo_facu": base["historial_trabajo_facu"],
+        "tiempos_ivan": {
+            materia: hms_a_segundos(valor)
+            for materia, valor in base["users_data"]["Iván"]["tiempos"].items()
+        },
+    }
+
 def batch_write(updates):
     try:
         sheets_batch_update(st.secrets["sheet_id"], updates)
@@ -927,587 +1182,707 @@ def seleccionar_materia_rapida_callback(usuario, materias_por_opcion):
         st.session_state["selector_materia_rapido"] = "Apagado"
         pedir_rerun()
 
+
+
+def calcular_racha_actual(historial_diario, fecha_actual, segundos_hoy=0):
+    """Cuenta los días consecutivos con estudio del año en curso."""
+    inicio_anio = date(fecha_actual.year, 1, 1)
+    dias = {
+        fecha: max(0, int(segundos))
+        for fecha, segundos in (historial_diario or {}).items()
+        if inicio_anio <= fecha <= fecha_actual
+    }
+    dias[fecha_actual] = max(dias.get(fecha_actual, 0), int(segundos_hoy or 0))
+
+    fecha_cursor = fecha_actual
+    if dias.get(fecha_cursor, 0) <= 0:
+        fecha_cursor -= timedelta(days=1)
+
+    racha = 0
+    while fecha_cursor in dias and dias[fecha_cursor] > 0:
+        racha += 1
+        fecha_cursor -= timedelta(days=1)
+    return racha
+
+
+def calcular_records_trabajo(
+    historial_diario, fecha_actual, segundos_hoy=0, meta_racha_segundos=3 * 3600
+):
+    """Obtiene los récords de Trabajo del año y sus metas históricas."""
+    inicio_anio = date(fecha_actual.year, 1, 1)
+    dias = {
+        fecha: max(0, int(segundos))
+        for fecha, segundos in (historial_diario or {}).items()
+        if inicio_anio <= fecha <= fecha_actual
+    }
+    dias[fecha_actual] = max(dias.get(fecha_actual, 0), int(segundos_hoy or 0))
+
+    record_diario = max(
+        ((fecha, segundos) for fecha, segundos in dias.items() if segundos > 0),
+        key=lambda item: item[1],
+        default=(None, 0),
+    )
+
+    mejor_racha = 0
+    mejor_inicio = None
+    mejor_fin = None
+    racha_actual = 0
+    inicio_actual = None
+    fecha_anterior = None
+    for fecha in sorted(dias):
+        if fecha < FECHA_CAMBIO_META_TRABAJO:
+            meta_de_esa_fecha = META_TRABAJO_ANTES_CAMBIO_SEG
+        elif fecha < FECHA_META_TRABAJO_4H:
+            meta_de_esa_fecha = META_TRABAJO_ENTRE_CAMBIOS_SEG
+        elif fecha < FECHA_META_TRABAJO_PROMEDIO_7D:
+            meta_de_esa_fecha = META_TRABAJO_DESDE_CAMBIO_SEG
+        elif fecha == fecha_actual:
+            meta_de_esa_fecha = meta_racha_segundos
+        else:
+            meta_de_esa_fecha = objetivo_trabajo_promedio_ultimos_7_dias(
+                historial_diario, fecha
+            )
+        if dias[fecha] >= meta_de_esa_fecha:
+            if fecha_anterior == fecha - timedelta(days=1):
+                racha_actual += 1
+            else:
+                racha_actual = 1
+                inicio_actual = fecha
+            if racha_actual > mejor_racha:
+                mejor_racha = racha_actual
+                mejor_inicio = inicio_actual
+                mejor_fin = fecha
+            fecha_anterior = fecha
+        else:
+            racha_actual = 0
+            inicio_actual = None
+            fecha_anterior = None
+
+    return {
+        "racha_dias": mejor_racha,
+        "racha_inicio": mejor_inicio,
+        "racha_fin": mejor_fin,
+        "diario_segundos": record_diario[1],
+        "diario_fecha": record_diario[0],
+    }
+
+
+def calcular_records_combinados(
+    historial_estudio,
+    historial_trabajo,
+    fecha_actual,
+    segundos_estudio_hoy=0,
+    segundos_trabajo_hoy=0,
+):
+    """Calcula récords anuales de Estudio + Trabajo con metas históricas."""
+    inicio_anio = date(fecha_actual.year, 1, 1)
+    fechas = {
+        fecha
+        for historial in (historial_estudio or {}, historial_trabajo or {})
+        for fecha in historial
+        if inicio_anio <= fecha <= fecha_actual
+    }
+    fechas.add(fecha_actual)
+
+    dias = {}
+    for fecha in fechas:
+        segundos_estudio = max(
+            0, int((historial_estudio or {}).get(fecha, 0) or 0)
+        )
+        segundos_trabajo = max(
+            0, int((historial_trabajo or {}).get(fecha, 0) or 0)
+        )
+        dias[fecha] = segundos_estudio + segundos_trabajo
+
+    dias[fecha_actual] = max(
+        dias[fecha_actual],
+        max(0, int(segundos_estudio_hoy or 0))
+        + max(0, int(segundos_trabajo_hoy or 0)),
+    )
+    record_diario = max(
+        ((fecha, segundos) for fecha, segundos in dias.items() if segundos > 0),
+        key=lambda item: item[1],
+        default=(None, 0),
+    )
+
+    mejor_racha = 0
+    mejor_inicio = None
+    mejor_fin = None
+    racha_actual = 0
+    inicio_actual = None
+    fecha_anterior = None
+    for fecha in sorted(dias):
+        meta_combinada = (
+            objetivo_estudio_para_fecha(fecha)
+            + objetivo_trabajo_para_fecha(fecha, historial_trabajo)
+        )
+        if dias[fecha] >= meta_combinada:
+            if fecha_anterior == fecha - timedelta(days=1):
+                racha_actual += 1
+            else:
+                racha_actual = 1
+                inicio_actual = fecha
+            if racha_actual > mejor_racha:
+                mejor_racha = racha_actual
+                mejor_inicio = inicio_actual
+                mejor_fin = fecha
+            fecha_anterior = fecha
+        else:
+            racha_actual = 0
+            inicio_actual = None
+            fecha_anterior = None
+
+    return {
+        "racha_dias": mejor_racha,
+        "racha_inicio": mejor_inicio,
+        "racha_fin": mejor_fin,
+        "diario_segundos": record_diario[1],
+        "diario_fecha": record_diario[0],
+    }
+
+
+def formatear_records(records):
+    racha_valor = (
+        f'{records["racha_dias"]} día'
+        f'{"s" if records["racha_dias"] != 1 else ""}'
+        if records["racha_dias"]
+        else "—"
+    )
+    diario_valor = (
+        segundos_a_hms(records["diario_segundos"])
+        if records["diario_segundos"]
+        else "—"
+    )
+    return racha_valor, diario_valor
+
+
+def generar_heatmap_html(valores, fechas, palette, maximo_segundos=None):
+    """Arma un mapa de 30 días con escala visible o un máximo fijo."""
+    valores = list(valores)
+    maximo = (
+        max((max(0, int(valor or 0)) for valor in valores), default=0)
+        if maximo_segundos is None
+        else max(1, int(maximo_segundos))
+    )
+    celdas = []
+    for valor, fecha in zip(valores, fechas):
+        if valor <= 0:
+            nivel = 0
+        else:
+            proporcion = min(1, valor / maximo) if maximo > 0 else 0
+            nivel = min(9, max(3, int(proporcion * 9 + 0.999)))
+        etiqueta = f"{fecha:%d/%m/%Y}: {segundos_a_hms(int(valor))}"
+        celdas.append(
+            f'<div class="heatmap-cell" style="background-color:{palette[nivel]};" '
+            f'title="{etiqueta}" aria-label="{etiqueta}"></div>'
+        )
+    return f"""
+        <div style="background:transparent; padding:8px 14px 7px;
+                    border-radius:10px; display:flex; flex-direction:column;
+                    align-items:center; height:100%;">
+            <div class="heatmap-grid">{''.join(celdas)}</div>
+        </div>
+    """
+
+
+def segundos_sesion_del_dia(inicio, fin=None):
+    """Devuelve sólo los segundos de una sesión que pertenecen a la fecha de fin."""
+    if inicio is None:
+        return 0
+    fin = fin or _argentina_now_global()
+    if inicio.tzinfo is None:
+        inicio = inicio.replace(tzinfo=fin.tzinfo)
+    medianoche = datetime.combine(fin.date(), dt_time(0, 0)).replace(
+        tzinfo=fin.tzinfo
+    )
+    inicio_del_dia = max(inicio, medianoche)
+    return max(0, int((fin - inicio_del_dia).total_seconds()))
+
+
+# Metas y cálculos del temporizador local.
+FECHA_CAMBIO_META_ESTUDIO = date(2026, 11, 1)
+
+FECHA_META_ESTUDIO_3H = date(2026, 11, 28)
+
+FECHA_META_ESTUDIO_4H = date(2026, 12, 1)
+
+FECHA_META_ESTUDIO_0H = date(2026, 12, 19)
+
+FECHA_META_ESTUDIO_4H_REACTIVADA = date(2026, 12, 25)
+
+META_ESTUDIO_ANTES_CAMBIO_SEG = 4 * 60 * 60
+
+META_ESTUDIO_ENTRE_CAMBIOS_SEG = 4 * 60 * 60
+
+META_ESTUDIO_DURANTE_3H_SEG = 3 * 60 * 60
+
+META_ESTUDIO_HASTA_CERO_SEG = 4 * 60 * 60
+
+META_ESTUDIO_DESDE_CAMBIO_SEG = 0
+
+META_ESTUDIO_REACTIVADO_SEG = 4 * 60 * 60
+
+FECHA_CAMBIO_META_TRABAJO = date(2026, 11, 22)
+
+FECHA_META_TRABAJO_4H = date(2026, 11, 28)
+
+FECHA_META_TRABAJO_PROMEDIO_7D = date(2026, 12, 25)
+
+META_TRABAJO_ANTES_CAMBIO_SEG = 4 * 60 * 60
+
+META_TRABAJO_ENTRE_CAMBIOS_SEG = 3 * 60 * 60
+
+META_TRABAJO_DESDE_CAMBIO_SEG = 4 * 60 * 60
+
+OBJETIVO_TRABAJO_EXTRACURRICULAR_TOTAL_SEG = 4 * 60 * 60
+
+PLAN_ESTUDIO = {
+    "objetivo_estudio_seg": META_ESTUDIO_REACTIVADO_SEG,
+    "objetivo_total_seg": META_ESTUDIO_REACTIVADO_SEG,
+    "objetivo_trabajo_seg": 0,
+    "objetivo_extracurricular_seg": OBJETIVO_TRABAJO_EXTRACURRICULAR_TOTAL_SEG,
+    "materias_trabajo": ("Trabajo", "Personal", "Papá"),
+    "materias_extracurricular": ("Extracurricular",),
+}
+
+def objetivo_estudio_para_fecha(fecha_obj):
+    if fecha_obj < FECHA_CAMBIO_META_ESTUDIO:
+        return META_ESTUDIO_ANTES_CAMBIO_SEG
+    if fecha_obj < FECHA_META_ESTUDIO_3H:
+        return META_ESTUDIO_ENTRE_CAMBIOS_SEG
+    if fecha_obj < FECHA_META_ESTUDIO_4H:
+        return META_ESTUDIO_DURANTE_3H_SEG
+    if fecha_obj < FECHA_META_ESTUDIO_0H:
+        return META_ESTUDIO_HASTA_CERO_SEG
+    if fecha_obj < FECHA_META_ESTUDIO_4H_REACTIVADA:
+        return META_ESTUDIO_DESDE_CAMBIO_SEG
+    return META_ESTUDIO_REACTIVADO_SEG
+
+def objetivo_trabajo_promedio_ultimos_7_dias(historial_diario, fecha_obj):
+    """Promedia siete días completos anteriores a fecha_obj; los faltantes valen cero."""
+    historial = historial_diario or {}
+    total_segundos = sum(
+        max(0, int(historial.get(fecha_obj - timedelta(days=dias_atras), 0) or 0))
+        for dias_atras in range(1, 8)
+    )
+    return int(round(total_segundos / 7))
+
+def objetivo_trabajo_para_fecha(fecha_obj, historial_diario=None):
+    if fecha_obj < FECHA_CAMBIO_META_TRABAJO:
+        return META_TRABAJO_ANTES_CAMBIO_SEG
+    if fecha_obj < FECHA_META_TRABAJO_4H:
+        return META_TRABAJO_ENTRE_CAMBIOS_SEG
+    if fecha_obj < FECHA_META_TRABAJO_PROMEDIO_7D:
+        return META_TRABAJO_DESDE_CAMBIO_SEG
+    return objetivo_trabajo_promedio_ultimos_7_dias(historial_diario, fecha_obj)
+
+def formato_duracion_markdown(segundos):
+    """Representa una duración de forma legible y exacta para el registro."""
+    segundos = max(0, int(segundos or 0))
+    return segundos_a_hms(segundos)
+
+def obtener_materias_trabajo(plan=None):
+    """Devuelve las categorías registrables que forman el bloque Trabajo."""
+    plan = plan or PLAN_ESTUDIO
+    # Conserva compatibilidad con registros creados antes de separar Trabajo.
+    return tuple(plan.get("materias_trabajo", (plan.get("materia_trabajo", "Trabajo"),)))
+
+def obtener_materias_extracurricular(plan=None):
+    plan = plan or PLAN_ESTUDIO
+    return tuple(plan.get("materias_extracurricular", ("Extracurricular",)))
+
+def categoria_materia(materia, plan=None):
+    if materia in set(obtener_materias_trabajo(plan)):
+        return "Trabajo"
+    if materia in set(obtener_materias_extracurricular(plan)):
+        return "Extracurricular"
+    return "Estudio"
+
+def obtener_materias_estudio(plan=None, materias_disponibles=None):
+    """Devuelve todas las materias que forman el bloque de estudio."""
+    plan = plan or PLAN_ESTUDIO
+    if materias_disponibles is None:
+        materias_disponibles = plan.get(
+            "materias_disponibles", MATERIAS_ORDEN_REGISTRO
+        )
+
+    materias_excluidas = set(obtener_materias_trabajo(plan)) | set(
+        obtener_materias_extracurricular(plan)
+    )
+    return tuple(
+        materia
+        for materia in materias_disponibles
+        if materia not in materias_excluidas
+    )
+
+def calcular_resumen_plan(tiempos_segundos, plan=None):
+    """Calcula el avance del plan sin mutar los tiempos por materia."""
+    plan = plan or PLAN_ESTUDIO
+    estudio = sum(
+        int(tiempos_segundos.get(materia, 0))
+        for materia in obtener_materias_estudio(plan)
+    )
+    materias_trabajo = obtener_materias_trabajo(plan)
+    materias_extra = obtener_materias_extracurricular(plan)
+    objetivo_estudio = plan.get(
+        "objetivo_estudio_seg", plan.get("objetivo_total_seg", 0)
+    )
+    return {
+        "estudio_seg": estudio,
+        "trabajo_seg": sum(
+            int(tiempos_segundos.get(materia, 0))
+            for materia in materias_trabajo
+        ),
+        "extracurricular_seg": sum(
+            int(tiempos_segundos.get(materia, 0))
+            for materia in materias_extra
+        ),
+        "total_plan_seg": estudio,
+        "objetivo_estudio_seg": objetivo_estudio,
+        "objetivo_total_seg": objetivo_estudio,
+        "objetivo_trabajo_seg": plan.get("objetivo_trabajo_seg", 0),
+        "objetivo_extracurricular_seg": plan.get("objetivo_extracurricular_seg", 4 * 60 * 60),
+    }
+
+
+
 def main():
     if st.session_state.get("clear_cache_estudio", False):
         cargar_datos_unificados.clear()
         st.session_state["clear_cache_estudio"] = False
 
-    if st.session_state.get("_do_rerun", False):
-        st.session_state["_do_rerun"] = False
+    if st.session_state.pop("_do_rerun", False):
         st.rerun()
-        
-    if "usuario_seleccionado" not in st.session_state or st.session_state["usuario_seleccionado"] not in ["Facundo", "Iván"]:
-        st.error("Error: Usuario no seleccionado.")
+
+    error = st.session_state.pop("error_cambio_materia", None)
+    if error:
+        st.error(error)
+
+    usuario = st.session_state.get("usuario_seleccionado")
+    if usuario not in {"Facundo", "Iván"}:
+        st.error("Elegí un usuario para abrir el temporizador.")
         st.stop()
 
-
-    hoy_str = _argentina_now_global().strftime("%Y-%m-%d")
-    datos_globales = cargar_datos_unificados(hoy_str)
-    
-    cfg = get_day_config()
-    USERS_LOCAL = cfg["USERS"]
+    ahora = _argentina_now_global()
+    hoy_str = ahora.strftime("%Y-%m-%d")
+    datos_globales = cargar_datos_unificados(hoy_str, usuario)
+    cfg = get_day_config(ahora.date())
+    usuarios = cfg["USERS"]
     datos = datos_globales["users_data"]
+    otro_usuario = "Iván" if usuario == "Facundo" else "Facundo"
 
-    USUARIO_ACTUAL = st.session_state["usuario_seleccionado"]
-    OTRO_USUARIO = "Iván" if USUARIO_ACTUAL == "Facundo" else "Facundo"
+    def actividad_actual(nombre_usuario):
+        activas = []
+        for materia, marca in datos[nombre_usuario]["estado"].items():
+            if not str(marca or "").strip():
+                continue
+            try:
+                activas.append((materia, parse_datetime(marca)))
+            except Exception:
+                continue
+        return max(activas, key=lambda item: item[1]) if activas else (None, None)
 
-    materia_en_curso = st.session_state.get("materia_activa")
-    inicio_dt = st.session_state.get("inicio_dt")
-
-    if materia_en_curso is None:
-        for m, est_raw in datos[USUARIO_ACTUAL]["estado"].items():
-            if str(est_raw).strip() != "":
-                try:
-                    inicio_dt_sheet = parse_datetime(est_raw)
-                    st.session_state["materia_activa"] = m
-                    st.session_state["inicio_dt"] = inicio_dt_sheet
-                    materia_en_curso = m
-                    inicio_dt = inicio_dt_sheet
-                except Exception:
-                    pass
-                break
-
-    usuario_estudiando = materia_en_curso is not None
-    info_materia_activa = (
-        USERS_LOCAL[USUARIO_ACTUAL].get(materia_en_curso, {})
-        if materia_en_curso else {}
+    materia_actual, inicio_actual = actividad_actual(usuario)
+    materia_otro, inicio_otro = actividad_actual(otro_usuario)
+    activa = materia_actual is not None and inicio_actual is not None
+    otro_activo = materia_otro is not None and inicio_otro is not None
+    categoria_actual = (
+        categoria_materia(materia_actual)
+        if activa else None
     )
-    categoria_activa = info_materia_activa.get("categoria", "Estudio")
-    tiene_extracurricular = USUARIO_ACTUAL == "Facundo" and any(
-        info.get("categoria") == "Extracurricular"
-        for info in USERS_LOCAL[USUARIO_ACTUAL].values()
-    )
-    materia_otro = next((m for m, v in datos[OTRO_USUARIO]["estado"].items() if str(v).strip() != ""), "")
-    otro_estudiando = materia_otro != ""
 
-    # --- PALETAS Y COLORES (10 NIVELES: 0 al 9) ---
-    if usuario_estudiando and otro_estudiando:
-        COLOR_PRINCIPAL = "#00b0ff"
-        COLOR_RGBA = "rgba(0, 176, 255, 0.2)"
-        emoji_principal = "🔵"
-        PALETTE = {
-            0: "#161b22",
-            1: "#041629",
-            2: "#062240",
-            3: "#082d56",
-            4: "#0a396d",
-            5: "#00487d",
-            6: "#005c9e",
-            7: "#0070c0",
-            8: "#008df5",
-            9: "#00b0ff"
+    tiempos_activos = {}
+    if activa:
+        tiempos_activos[materia_actual] = segundos_sesion_del_dia(inicio_actual, ahora)
+
+    historial_estudio = datos_globales["historial_diario"]
+    historial_trabajo = datos_globales["historial_trabajo_diario"]
+    historial_extra = datos_globales["historial_extracurricular_diario"]
+    objetivos_estudio = (
+        objetivo_estudio_para_fecha(ahora.date())
+        if usuario == "Facundo"
+        else max(0, int(round(datos_globales["objs"].get("Iván", 0) * 60)))
+    )
+    objetivo_trabajo = (
+        objetivo_trabajo_para_fecha(ahora.date(), datos_globales["historial_trabajo_facu"])
+        if usuario == "Facundo" else 0
+    )
+    objetivo_extra = (
+        max(0, OBJETIVO_TRABAJO_EXTRACURRICULAR_TOTAL_SEG - objetivo_trabajo)
+        if usuario == "Facundo" else 0
+    )
+    materias_disponibles = tuple(usuarios[usuario].keys())
+    plan = {
+        **PLAN_ESTUDIO,
+        "objetivo_estudio_seg": objetivos_estudio,
+        "objetivo_total_seg": objetivos_estudio,
+        "objetivo_trabajo_seg": objetivo_trabajo,
+        "objetivo_extracurricular_seg": objetivo_extra,
+        "materias_disponibles": materias_disponibles,
+        "materias_extracurricular": tuple(
+            m for m in obtener_materias_extracurricular(PLAN_ESTUDIO)
+            if m in materias_disponibles
+        ),
+    }
+    tiene_extracurricular = bool(plan["materias_extracurricular"])
+
+    tiempos_hoy = {
+        materia: hms_a_segundos(datos[usuario]["tiempos"].get(materia, "00:00:00"))
+        + max(0, int(tiempos_activos.get(materia, 0)))
+        for materia in materias_disponibles
+    }
+    resumen = calcular_resumen_plan(tiempos_hoy, plan)
+    total_hms = segundos_a_hms(
+        resumen["estudio_seg"] + resumen["trabajo_seg"] + resumen["extracurricular_seg"]
+    )
+
+    if activa and otro_activo:
+        color = "#00b0ff"
+        color_rgba = "rgba(0, 176, 255, 0.2)"
+        emoji = "🔵"
+        palette = {
+            0: "#161b22", 1: "#041629", 2: "#062240", 3: "#082d56",
+            4: "#0a396d", 5: "#00487d", 6: "#005c9e", 7: "#0070c0",
+            8: "#008df5", 9: "#00b0ff",
         }
-    elif usuario_estudiando:
-        COLOR_PRINCIPAL = "#00e676"
-        COLOR_RGBA = "rgba(0, 230, 118, 0.2)"
-        emoji_principal = "🟢"
-        PALETTE = {
-            0: "#161b22",
-            1: "#051f11",
-            2: "#08331b",
-            3: "#0a4726",
-            4: "#0a592e",
-            5: "#0c6e39",
-            6: "#0e8544",
-            7: "#119c50",
-            8: "#18ba62",
-            9: "#00e676"
+    elif activa:
+        color = "#00e676"
+        color_rgba = "rgba(0, 230, 118, 0.2)"
+        emoji = "🟢"
+        palette = {
+            0: "#161b22", 1: "#051f11", 2: "#08331b", 3: "#0a4726",
+            4: "#0a592e", 5: "#0c6e39", 6: "#0e8544", 7: "#119c50",
+            8: "#18ba62", 9: "#00e676",
         }
     else:
-        COLOR_PRINCIPAL = "#9aa0a6"
-        COLOR_RGBA = "rgba(154, 160, 166, 0.18)"
-        emoji_principal = "⚪"
-        PALETTE = {
-            0: "#161b22",
-            1: "#292d33",
-            2: "#363b43",
-            3: "#444a53",
-            4: "#535a64",
-            5: "#626a75",
-            6: "#727a85",
-            7: "#828a95",
-            8: "#8d959f",
-            9: "#9aa0a6"
+        color = "#9aa0a6"
+        color_rgba = "rgba(154, 160, 166, 0.18)"
+        emoji = "⚪"
+        palette = {
+            0: "#161b22", 1: "#292d33", 2: "#363b43", 3: "#444a53",
+            4: "#535a64", 5: "#626a75", 6: "#727a85", 7: "#828a95",
+            8: "#8d959f", 9: "#9aa0a6",
         }
-    
-    cargar_estilos(COLOR_PRINCIPAL, COLOR_RGBA)
 
-    # --- CÁLCULOS DEL OTRO USUARIO ---
-    tiempo_otro_hms = ""
-    tiempo_otro_hoy_hms = ""
-    texto_actividad_otro = ""
-    materia_otro_html = html_escape(materia_otro)
-    detalle_materia_otro_html = f" {materia_otro_html}"
-    if otro_estudiando:
-        try:
-            ahora_otro = _argentina_now_global()
-            inicio_otro = parse_datetime(datos[OTRO_USUARIO]["estado"][materia_otro])
-            tiempo_otro_seg = max(0, int((ahora_otro - inicio_otro).total_seconds()))
-            tiempo_otro_hms = segundos_a_hms(tiempo_otro_seg)
-
-            inicio_hoy_otro = datetime.combine(
-                ahora_otro.date(), dt_time.min
-            ).replace(tzinfo=ahora_otro.tzinfo)
-            inicio_contable_hoy = max(inicio_otro, inicio_hoy_otro)
-            guardado_hoy = hms_a_segundos(
-                datos[OTRO_USUARIO]["tiempos"].get(materia_otro, "00:00:00")
-            )
-            tiempo_otro_hoy_seg = guardado_hoy + max(
-                0, int((ahora_otro - inicio_contable_hoy).total_seconds())
-            )
-            tiempo_otro_hoy_hms = segundos_a_hms(tiempo_otro_hoy_seg)
-
-            categoria_otro = USERS_LOCAL[OTRO_USUARIO].get(
-                materia_otro, {}
-            ).get("categoria", "Estudio")
-            if categoria_otro == "Trabajo":
-                texto_actividad_otro = "está trabajando"
-                detalle_materia_otro_html = ""
-            elif categoria_otro == "Extracurricular":
-                texto_actividad_otro = "está estudiando"
-            else:
-                texto_actividad_otro = "está estudiando"
-        except Exception:
-            otro_estudiando = False
-
-    tiempo_anadido_seg = 0
-    if usuario_estudiando and inicio_dt is not None:
-        tiempo_anadido_seg = int((_argentina_now_global() - inicio_dt).total_seconds())
-
-    ahora_argentina = _argentina_now_global()
-    inicio_ventana_7_dias = datetime.combine(
-        ahora_argentina.date() - timedelta(days=6), dt_time.min
-    ).replace(tzinfo=ahora_argentina.tzinfo)
-    tiempos_7_dias = dict(
-        datos_globales["tiempos_ultimos_7_dias"].get(USUARIO_ACTUAL, {})
+    estudio_pct = (
+        min(resumen["estudio_seg"] / max(1, objetivos_estudio), 1.0) * 100
+        if objetivos_estudio > 0 else 0
     )
-    if usuario_estudiando and inicio_dt is not None and materia_en_curso is not None:
-        inicio_a_contar = max(inicio_dt, inicio_ventana_7_dias)
-        tiempos_7_dias[materia_en_curso] = tiempos_7_dias.get(materia_en_curso, 0) + max(
-            0, int((ahora_argentina - inicio_a_contar).total_seconds())
-        )
+    trabajo_pct = (
+        min(resumen["trabajo_seg"] / max(1, objetivo_trabajo), 1.0) * 100
+        if objetivo_trabajo > 0 else 0
+    )
+    extra_pct = (
+        min(resumen["extracurricular_seg"] / max(1, objetivo_extra), 1.0) * 100
+        if objetivo_extra > 0 else 0
+    )
 
+    if objetivos_estudio > 0 and resumen["estudio_seg"] >= objetivos_estudio:
+        color = "#ff9800"
+        color_rgba = "rgba(255, 152, 0, 0.2)"
+        emoji = "🟠"
+        palette = {
+            0: "#161b22", 1: "#291600", 2: "#402200", 3: "#562d00",
+            4: "#6e3a00", 5: "#854600", 6: "#9e5300", 7: "#b86100",
+            8: "#d97400", 9: "#ff9800",
+        }
+    cargar_estilos(color, color_rgba)
+
+    tiempo_otro_total = ""
+    tiempo_otro_hoy = ""
+    texto_otro = ""
+    detalle_otro = ""
+    if otro_activo:
+        segundos_total = max(0, int((ahora - inicio_otro).total_seconds()))
+        segundos_hoy = hms_a_segundos(
+            datos[otro_usuario]["tiempos"].get(materia_otro, "00:00:00")
+        ) + segundos_sesion_del_dia(inicio_otro, ahora)
+        tiempo_otro_total = segundos_a_hms(segundos_total)
+        tiempo_otro_hoy = segundos_a_hms(segundos_hoy)
+        categoria_otro = usuarios[otro_usuario].get(materia_otro, {}).get("categoria", "Estudio")
+        texto_otro = "está trabajando" if categoria_otro == "Trabajo" else "está estudiando"
+        if categoria_otro != "Trabajo":
+            detalle_otro = f" · {html_escape(materia_otro)}"
+
+    tiempos_7_dias = dict(datos_globales["tiempos_ultimos_7_dias"].get(usuario, {}))
+    for materia, segundos in tiempos_activos.items():
+        tiempos_7_dias[materia] = tiempos_7_dias.get(materia, 0) + segundos
     materias_ordenadas = sorted(
-        USERS_LOCAL[USUARIO_ACTUAL],
-        key=lambda materia: tiempos_7_dias.get(materia, 0),
-        reverse=True,
+        materias_disponibles, key=lambda m: tiempos_7_dias.get(m, 0), reverse=True
     )
-    materias_por_opcion_slider = {"Apagado": None}
-    materias_por_opcion_slider.update(
-        {materia: materia for materia in materias_ordenadas}
-    )
-    opciones_slider = ["Apagado", *materias_ordenadas]
+    materias_por_opcion = {"Apagado": None, **{materia: materia for materia in materias_ordenadas}}
+    opciones_slider = list(materias_por_opcion)
+    seleccion_slider = materia_actual if materia_actual in materias_por_opcion.values() else "Apagado"
 
-    # --- SUMAR TODOS LOS TIEMPOS DE LAS MATERIAS ---
-    total_segs = 0
-    for materia, info in USERS_LOCAL[USUARIO_ACTUAL].items():
-        if info.get("excluir"):
-            continue
-        
-        base_seg = hms_a_segundos(datos[USUARIO_ACTUAL]["tiempos"][materia])
-        if usuario_estudiando and materia == materia_en_curso:
-            base_seg += max(0, tiempo_anadido_seg)
-        
-        total_segs += base_seg
-
-    total_min = total_segs / 60
-    total_hms = segundos_a_hms(total_segs)
-    materias_extra = [
-        materia for materia, info in USERS_LOCAL[USUARIO_ACTUAL].items()
-        if info.get("categoria") == "Extracurricular"
+    fecha_inicio_heatmap = ahora.date() - timedelta(days=29)
+    fechas_heatmap = [fecha_inicio_heatmap + timedelta(days=i) for i in range(30)]
+    valores_estudio = list(datos_globales["hist_facu"])
+    valores_trabajo = list(datos_globales["hist_trabajo"])
+    valores_extra = list(datos_globales["hist_extracurricular"])
+    if valores_estudio:
+        valores_estudio[-1] = resumen["estudio_seg"]
+    if valores_trabajo:
+        valores_trabajo[-1] = resumen["trabajo_seg"]
+    if valores_extra:
+        valores_extra[-1] = resumen["extracurricular_seg"]
+    valores_combinados = [
+        int(valores_estudio[i] if i < len(valores_estudio) else 0)
+        + int(valores_trabajo[i] if i < len(valores_trabajo) else 0)
+        + int(valores_extra[i] if i < len(valores_extra) else 0)
+        for i in range(30)
     ]
-    extracurricular_seg = sum(
-        hms_a_segundos(datos[USUARIO_ACTUAL]["tiempos"][materia])
-        for materia in materias_extra
+    valores_trabajo_extra = [
+        int(valores_trabajo[i] if i < len(valores_trabajo) else 0)
+        + int(valores_extra[i] if i < len(valores_extra) else 0)
+        for i in range(30)
+    ]
+
+    estudio_records = calcular_records_estudio(
+        historial_estudio, ahora.date(), resumen["estudio_seg"], objetivos_estudio
     )
-    if categoria_activa == "Extracurricular":
-        extracurricular_seg += max(0, tiempo_anadido_seg)
-    objetivo_extracurricular_seg = 60 * 60
-    extracurricular_pct = min(
-        extracurricular_seg / objetivo_extracurricular_seg, 1.0
-    ) * 100
-    extracurricular_hms = segundos_a_hms(extracurricular_seg)
-    objetivo_extracurricular_hms = segundos_a_hms(objetivo_extracurricular_seg)
-    historial_diario_usuario = (
-        datos_globales["historial_diario_facu"]
-        if USUARIO_ACTUAL == "Facundo"
-        else datos_globales["historial_diario_ivan"]
+    trabajo_records = calcular_records_trabajo(
+        historial_trabajo, ahora.date(), resumen["trabajo_seg"], objetivo_trabajo
+    ) if usuario == "Facundo" else calcular_records_trabajo({}, ahora.date())
+    combinados_records = calcular_records_combinados(
+        historial_estudio, historial_trabajo, ahora.date(),
+        resumen["estudio_seg"], resumen["trabajo_seg"],
     )
-    records_estudio = calcular_records_estudio(
-        historial_diario_usuario,
-        _argentina_now_global().date(),
-        segundos_hoy=total_segs,
-    )
-    racha_record_valor = (
-        f'{records_estudio["racha_dias"]} día'
-        f'{"s" if records_estudio["racha_dias"] != 1 else ""}'
-        if records_estudio["racha_dias"]
-        else "—"
-    )
-    if records_estudio["racha_inicio"]:
-        if records_estudio["racha_inicio"] == records_estudio["racha_fin"]:
-            racha_record_detalle = records_estudio["racha_fin"].strftime("%d/%m/%Y")
-        else:
-            racha_record_detalle = (
-                f'{records_estudio["racha_inicio"].strftime("%d/%m/%Y")} – '
-                f'{records_estudio["racha_fin"].strftime("%d/%m/%Y")}'
-            )
-    else:
-        racha_record_detalle = "Todavía sin rachas"
-    diario_record_valor = (
-        segundos_a_hms(records_estudio["diario_segundos"])
-        if records_estudio["diario_segundos"]
-        else "—"
-    )
-    diario_record_detalle = (
-        records_estudio["diario_fecha"].strftime("%d/%m/%Y")
-        if records_estudio["diario_fecha"]
-        else "Todavía sin registros"
-    )
+    estudio_racha, estudio_diario = formatear_records(estudio_records)
+    trabajo_racha, trabajo_diario = formatear_records(trabajo_records)
+    combinado_racha, combinado_diario = formatear_records(combinados_records)
 
-    # --- OBJETIVO UNICO ---
-    m_obj = datos_globales["objs"][USUARIO_ACTUAL]
-    objetivo_hms = segundos_a_hms(int(m_obj * 60))
-    progreso_pct = (
-        min(total_min / max(1.0, m_obj), 1.0) * 100
-        if m_obj > 0
-        else 100.0
-    )
-
-    if m_obj > 0 and progreso_pct >= 100:
-        COLOR_PRINCIPAL = "#ff9800"
-        COLOR_RGBA = "rgba(255, 152, 0, 0.2)"
-        emoji_principal = "🟠"
-        PALETTE = {
-            0: "#161b22",
-            1: "#291600",
-            2: "#402200",
-            3: "#562d00",
-            4: "#6e3a00",
-            5: "#854600",
-            6: "#9e5300",
-            7: "#b86100",
-            8: "#d97400",
-            9: "#ff9800"
-        }
-        cargar_estilos(COLOR_PRINCIPAL, COLOR_RGBA)
-        
-        if "show_celebration" not in st.session_state:
-            st.session_state.show_celebration = True
-
-    if st.session_state.get("show_celebration", False):
-        st.balloons()
-        st.session_state.show_celebration = False
-
-    # Hora de fin estimada
-    hora_fin_html = "<div></div>"
-    materia_actual_excluida = USERS_LOCAL[USUARIO_ACTUAL].get(materia_en_curso, {}).get("excluir", False) if materia_en_curso else False
-    if usuario_estudiando and not materia_actual_excluida and total_min < m_obj:
-        minutos_restantes = m_obj - total_min
-        hora_fin_obj = _argentina_now_global() + timedelta(minutes=minutos_restantes)
-        hora_fin_html = f'<div style="color:#aaa;">Terminás a las {hora_fin_obj.strftime("%H:%M")}</div>'
-
-    # --- CÁLCULO DE RACHA (STREAK) ---
-    user_hist = datos_globales["hist_facu"] if USUARIO_ACTUAL == "Facundo" else datos_globales["hist_ivan"]
-    reversed_hist = user_hist[::-1]
-    streak = 0
-    if reversed_hist[0] > 0:
-        for val in reversed_hist:
-            if val > 0: streak += 1
-            else: break
-    elif len(reversed_hist) > 1 and reversed_hist[1] > 0:
-        for val in reversed_hist[1:]:
-            if val > 0: streak += 1
-            else: break
-
-    if streak > 1:
-        streak_html = f'<div style="display:flex; align-items:center; gap: 4px;"><span style="font-size: 0.9rem;">🔥</span><span style="color: #ff9800; font-weight: bold; font-size: 0.9rem;">Racha: {streak} días</span></div>'
-    elif streak == 1:
-        streak_html = f'<div style="display:flex; align-items:center; gap: 4px;"><span style="font-size: 0.9rem;">🔥</span><span style="color: #ff9800; font-weight: bold; font-size: 0.9rem;">Racha: {streak} día</span></div>'
-    else:
-        streak_html = f'<div></div>'
-
-    # --- TARJETA PRINCIPAL DE RESUMEN ---
-    with st.container():
-        st.markdown(f"""
-            <div style="background-color: #1e1e1e; padding: 15px; border-radius: 10px; position: relative; z-index: 10;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px;">
-                    {streak_html}
-                    <div></div>
-                </div>
-                <div style="width: 100%; font-size: 2.2rem; font-weight: bold; color: #fff; line-height: 1;">{total_hms}</div>
-                <div style="width:100%; background-color:#333; border-radius:10px; height:12px; margin: 15px 0;">
-                    <div class="progress-light-sweep" style="width:{progreso_pct}%; background-color:{COLOR_PRINCIPAL}; height:100%; border-radius:10px; transition: width 0.5s;"></div>
-                </div>
-                <div style="display:flex; justify-content:space-between; color:#888;">
-                    {hora_fin_html}
-                    <div>{objetivo_hms}</div>
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-
-        if tiene_extracurricular:
-            st.markdown(f"""
-                <div style="background-color:#1e1e1e; padding:15px; border-radius:10px; margin-top:10px;">
-                    <div style="display:flex; justify-content:space-between; color:#c3c8ce; margin-bottom:8px;">
-                        <span>Extracurricular</span>
-                        <span>{extracurricular_hms} / {objetivo_extracurricular_hms}</span>
-                    </div>
-                    <div style="width:100%; background-color:#333; border-radius:10px; height:8px;">
-                        <div class="progress-light-sweep" style="width:{extracurricular_pct}%; background-color:{COLOR_PRINCIPAL}; height:100%; border-radius:10px; transition:width .5s;"></div>
-                    </div>
-                </div>
-            """, unsafe_allow_html=True)
-
-        if usuario_estudiando:
-            st.markdown(generar_particulas(COLOR_PRINCIPAL), unsafe_allow_html=True)
-        else:
-            st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
-        
-# --- HEATMAP DE HISTORIAL (MAPEADO POR FECHA EXACTA) ---
-        max_val_hist = max(user_hist) if max(user_hist) > 0 else 1.0
-        cells_html = ""
-        for val in user_hist:
-            if val <= 0:
-                level = 0
+    objetivos_por_categoria = {
+        "Estudio": (objetivos_estudio, resumen["estudio_seg"]),
+        "Trabajo": (objetivo_trabajo, resumen["trabajo_seg"]),
+        "Extracurricular": (objetivo_extra, resumen["extracurricular_seg"]),
+    }
+    categoria_activa = categoria_actual if activa else None
+    estimaciones = []
+    if categoria_activa:
+        orden = [categoria_activa] + [
+            categoria for categoria in ("Estudio", "Trabajo", "Extracurricular")
+            if categoria != categoria_activa
+        ]
+        acumulados = 0
+        for categoria in orden:
+            objetivo, completado = objetivos_por_categoria[categoria]
+            if objetivo <= 0:
+                continue
+            restante = max(0, objetivo - completado)
+            acumulados += restante
+            if restante == 0:
+                estimaciones.append(f"{categoria} completado")
             else:
-                ratio = val / max_val_hist
-                if ratio <= 0.11: level = 1
-                elif ratio <= 0.22: level = 2
-                elif ratio <= 0.33: level = 3
-                elif ratio <= 0.44: level = 4
-                elif ratio <= 0.55: level = 5
-                elif ratio <= 0.66: level = 6
-                elif ratio <= 0.77: level = 7
-                elif ratio <= 0.88: level = 8
-                else: level = 9
+                hora = ahora + timedelta(seconds=acumulados)
+                estimaciones.append(f"{categoria} a las {hora:%H:%M}")
+    hora_fin_texto = ". ".join(estimaciones)
+    if hora_fin_texto:
+        hora_fin_texto += "."
 
-            color_celda = PALETTE[level]
-            val_str = f"{int(val)} hs" if val == int(val) else f"{val:.1f} hs"
-            cells_html += f'<div class="heatmap-cell" style="background-color: {color_celda}; width: 25px; height: 25px; border-radius: 4px;"></div>'
-
-        st.markdown(f"""
-            <div style="
-                background-color: #1e1e1e;
-                padding: 15px;
-                border-radius: 10px;
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 8px;
-            ">
-                <div style="
-                    display: grid;
-                    grid-template-columns: repeat(10, 25px);
-                    grid-template-rows: repeat(3, 25px);
-                    gap: 5px;
-                    justify-content: center;
-                    font-family: sans-serif;
-                ">
-                    {cells_html}
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-
-        if tiene_extracurricular:
-            valores_extra_heatmap = list(
-                datos_globales["hist_extracurricular_facu"]
-            )
-            if valores_extra_heatmap:
-                valores_extra_heatmap[-1] = extracurricular_seg / 3600
-            max_extra = max(valores_extra_heatmap) if valores_extra_heatmap else 0
-            max_extra = max_extra if max_extra > 0 else 1
-            celdas_extra_html = ""
-            for valor in valores_extra_heatmap:
-                if valor <= 0:
-                    nivel = 0
-                else:
-                    proporcion = valor / max_extra
-                    nivel = min(9, max(1, int(proporcion * 9 + 0.999)))
-                color_celda = PALETTE[nivel]
-                etiqueta = f"{valor:.1f} h" if valor != int(valor) else f"{int(valor)} h"
-                celdas_extra_html += (
-                    f'<div class="heatmap-cell" style="background-color:{color_celda}; '
-                    f'width:25px; height:25px; border-radius:4px;"></div>'
-                )
-            st.markdown(f"""
-                <div style="background-color:#1e1e1e; padding:15px; border-radius:10px; margin-top:10px;">
-                    <div style="color:#a3adb7; font-size:.9rem; margin-bottom:8px;">Extracurricular · últimos 30 días</div>
-                    <div style="display:grid; grid-template-columns:repeat(10,25px); grid-template-rows:repeat(3,25px); gap:5px; justify-content:center;">
-                        {celdas_extra_html}
-                    </div>
-                </div>
-            """, unsafe_allow_html=True)
-
-        st.markdown(f"""
-            <div class="record-grid">
-                <div class="record-card">
-                    <div class="record-label">🏆 Racha récord</div>
-                    <div class="record-value" style="color:{COLOR_PRINCIPAL};">{racha_record_valor}</div>
-                    <div class="record-detail">{racha_record_detalle}</div>
-                </div>
-                <div class="record-card">
-                    <div class="record-label">⏱ Récord en un día</div>
-                    <div class="record-value" style="color:{COLOR_PRINCIPAL};">{diario_record_valor}</div>
-                    <div class="record-detail">{diario_record_detalle}</div>
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
-
-        # --- ESTADO DEL OTRO USUARIO ---
-        if otro_estudiando:
-            st.markdown(f"""
-                <div style="
-                    background-color:#1e1e1e;
-                    padding:10px 15px;
-                    border-radius:10px;
-                    border-left:4px solid {COLOR_PRINCIPAL};
-                    color:#d8d8d8;
-                    font-size:.95rem;
-                ">
-                    <strong>{html_escape(OTRO_USUARIO)} {texto_actividad_otro}</strong>{detalle_materia_otro_html}
-                    <span style="color:#888;">hace {tiempo_otro_hms} · hoy {tiempo_otro_hoy_hms}</span>
-                </div>
-            """, unsafe_allow_html=True)
-            st.markdown("<div style='height:1rem;'></div>", unsafe_allow_html=True)
-
-        if "Apagado" not in opciones_slider:
-            opciones_slider.insert(0, "Apagado")
-            materias_por_opcion_slider["Apagado"] = None
-
-        materia_seleccionada_slider = (
-            materia_en_curso
-            if materia_en_curso in materias_por_opcion_slider.values()
-            else "Apagado"
+    def barra_categoria(nombre, completado, objetivo, porcentaje):
+        if objetivo <= 0:
+            return ""
+        return (
+            '<div class="plan-progress-row"><div class="plan-progress-header">'
+            f'<span class="plan-progress-label">{nombre}</span>'
+            f'<span class="plan-progress-meta">{segundos_a_hms(completado)} / {segundos_a_hms(objetivo)}</span>'
+            '</div><div class="plan-progress-track">'
+            f'<div class="plan-progress-fill progress-light-sweep" style="width:{porcentaje}%; background-color:{color};"></div>'
+            '</div></div>'
         )
-        if materia_seleccionada_slider not in opciones_slider:
-            materia_seleccionada_slider = "Apagado"
-        st.session_state["selector_materia_rapido"] = materia_seleccionada_slider
-        indice_slider = next(
-            (i for i, opcion in enumerate(opciones_slider)
-             if opcion == materia_seleccionada_slider),
-            0,
-        )
-        progreso_slider_pct = (
-            round(indice_slider * 100 / (len(opciones_slider) - 1))
-            if len(opciones_slider) > 1
-            else 0
-        )
+
+    barra_estudio = barra_categoria("Estudio", resumen["estudio_seg"], objetivos_estudio, estudio_pct)
+    barra_trabajo = barra_categoria("Trabajo", resumen["trabajo_seg"], objetivo_trabajo, trabajo_pct)
+    barra_extra = barra_categoria("Extracurricular", resumen["extracurricular_seg"], objetivo_extra, extra_pct)
+
+    with st.container(key="vista_temporizador"):
         st.markdown(
-            f"""
-            <style>
-            div[data-testid="stSlider"] .react-aria-SliderTrack > :first-child,
-            div[data-testid="stSlider"] [class*="e23vpic5"] {{
-                background: linear-gradient(
-                    to right,
-                    #454545 0%,
-                    {COLOR_PRINCIPAL} 0%,
-                    {COLOR_PRINCIPAL} {progreso_slider_pct}%,
-                    #454545 {progreso_slider_pct}%
-                ) !important;
-                height: 10px !important;
-                border-radius: 999px !important;
-            }}
-            </style>
-            """,
+            f'<div class="timer-summary-card"><div class="total-time-row">'
+            f'<div class="total-time-value">{total_hms}</div></div>'
+            f'{barra_estudio}{barra_trabajo}{barra_extra}'
+            f'<div class="timer-estimate">{html_escape(hora_fin_texto)}</div></div>',
+            unsafe_allow_html=True,
+        )
+        if activa:
+            st.markdown(generar_particulas(color, 60), unsafe_allow_html=True)
+
+        vista_combinada = st.checkbox(
+            "Mapa de calor combinado", key="selector_mapa_calor", value=True,
+            label_visibility="collapsed",
+        )
+        if vista_combinada:
+            if usuario == "Facundo":
+                col_estudio, col_trabajo_extra = st.columns(2, gap="small")
+                with col_estudio:
+                    st.markdown(
+                        generar_heatmap_html(
+                            valores_estudio, fechas_heatmap, palette,
+                            maximo_segundos=4 * 60 * 60,
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                with col_trabajo_extra:
+                    st.markdown(
+                        generar_heatmap_html(
+                            valores_trabajo_extra, fechas_heatmap, palette,
+                            maximo_segundos=4 * 60 * 60,
+                        ),
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.markdown(
+                    generar_heatmap_html(valores_combinados, fechas_heatmap, palette),
+                    unsafe_allow_html=True,
+                )
+            st.markdown(
+                f'<div class="record-grid record-grid-combined"><div class="record-card">'
+                f'<div class="record-summary" style="color:{color};">'
+                f'<span>{combinado_racha}</span><span>|</span><span>{combinado_diario}</span>'
+                '</div></div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            if usuario == "Facundo":
+                col_estudio, col_trabajo = st.columns(2, gap="small")
+                with col_estudio:
+                    st.markdown(generar_heatmap_html(valores_estudio, fechas_heatmap, palette), unsafe_allow_html=True)
+                with col_trabajo:
+                    st.markdown(generar_heatmap_html(valores_trabajo, fechas_heatmap, palette), unsafe_allow_html=True)
+            else:
+                st.markdown(generar_heatmap_html(valores_estudio, fechas_heatmap, palette), unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="record-grid"><div class="record-card">'
+                f'<div class="record-summary" style="color:{color};"><span>{estudio_racha}</span>'
+                f'<span>|</span><span>{estudio_diario}</span></div></div>'
+                + (f'<div class="record-card"><div class="record-summary" style="color:{color};">'
+                   f'<span>{trabajo_racha}</span><span>|</span><span>{trabajo_diario}</span>'
+                   '</div></div>' if usuario == "Facundo" else "")
+                + '</div>', unsafe_allow_html=True,
+            )
+
+        if otro_activo:
+            st.markdown(
+                f'<div class="other-user-card" style="border-left-color:{color};">'
+                f'<strong>{html_escape(otro_usuario)} {texto_otro}</strong>{detalle_otro}'
+                f'<span> hace {tiempo_otro_total} · hoy {tiempo_otro_hoy}</span></div>',
+                unsafe_allow_html=True,
+            )
+
+        st.session_state["selector_materia_rapido"] = seleccion_slider
+        indice_slider = opciones_slider.index(seleccion_slider)
+        progreso_slider = round(indice_slider * 100 / (len(opciones_slider) - 1)) if len(opciones_slider) > 1 else 0
+        st.markdown(
+            f'<style>div[data-testid="stSlider"] .react-aria-SliderTrack > :first-child,'
+            f'div[data-testid="stSlider"] [class*="e23vpic5"] {{background:linear-gradient(to right,#454545 0%,{color} 0%,{color} {progreso_slider}%,#454545 {progreso_slider}%) !important;height:10px !important;border-radius:999px !important;}}</style>',
             unsafe_allow_html=True,
         )
         st.select_slider(
-            "Materia",
-            options=opciones_slider,
-            key="selector_materia_rapido",
-            label_visibility="collapsed",
-            on_change=seleccionar_materia_rapida_callback,
-            args=(USUARIO_ACTUAL, materias_por_opcion_slider),
+            "Materia", options=opciones_slider, key="selector_materia_rapido",
+            label_visibility="collapsed", on_change=seleccionar_materia_rapida_callback,
+            args=(usuario, materias_por_opcion),
         )
 
-        if usuario_estudiando:
-            if st.button("🔄 Actualizar", use_container_width=True):
-                cargar_datos_unificados.clear()
-                st.rerun()
-        
-    # --- TARJETAS DE MATERIAS ---
-    mis_materias = USERS_LOCAL[USUARIO_ACTUAL]
-    for materia in mis_materias:
-        base_seg = hms_a_segundos(datos[USUARIO_ACTUAL]["tiempos"][materia])
-        tiempo_total_seg = base_seg
-        en_curso = materia_en_curso == materia
-
-        if en_curso:
-            tiempo_total_seg += max(0, tiempo_anadido_seg)
-
-        tiempo_display = segundos_a_hms(tiempo_total_seg)
-        estado_visible = {
-            "Estudio": "Estudiando...",
-            "Trabajo": "Trabajando...",
-            "Extracurricular": "Extracurricular...",
-        }.get(USERS_LOCAL[USUARIO_ACTUAL][materia].get("categoria", "Estudio"), "Estudiando...")
-        badge_html = f'<div class="status-badge status-active">{emoji_principal} {estado_visible}</div>' if en_curso else ''
-        
-        html_card = f"""<div class="materia-card"><div class="materia-title">{materia}</div>{badge_html}<div class="materia-time">{tiempo_display}</div></div>"""
-
-        with st.container():
-            st.markdown(html_card, unsafe_allow_html=True)
-
-            key_start = sanitize_key(f"start_{USUARIO_ACTUAL}_{materia}")
-            key_stop = sanitize_key(f"stop_{USUARIO_ACTUAL}_{materia}")
-            key_disabled = sanitize_key(f"dis_{USUARIO_ACTUAL}_{materia}")
-
-            cols = st.columns([1,1,1])
-            with cols[0]:
-                if en_curso:
-                    st.button(f"⛔ DETENER {materia[:14]}", key=key_stop, use_container_width=True,
-                              on_click=stop_materia_callback, args=(USUARIO_ACTUAL, materia))
-                else:
-                    if materia_en_curso is None:
-                        st.button("▶ INICIAR", key=key_start, use_container_width=True,
-                                  on_click=start_materia_callback, args=(USUARIO_ACTUAL, materia))
-                    else:
-                        st.button("...", disabled=True, key=key_disabled, use_container_width=True)
-
-            with cols[1]:
-                with st.expander("🛠️ Corregir tiempo manualmente"):
-                    input_key = f"input_{sanitize_key(materia)}"
-                    new_val = st.text_input("Tiempo (HH:MM:SS)", value=datos[USUARIO_ACTUAL]["tiempos"][materia], key=input_key)
-
-                    def save_correction_callback(materia_key):
-                        if st.session_state.get("materia_activa") is not None:
-                            st.error("⛔ No podés corregir el tiempo mientras estás estudiando.")
-                            pedir_rerun()
-                            return
-
-                        val = st.session_state.get(f"input_{sanitize_key(materia_key)}", "").strip()
-                        if ":" not in val:
-                            st.error("Formato inválido (debe ser HH:MM:SS)")
-                            pedir_rerun()
-                            return
-
-                        try:
-                            segs = hms_a_segundos(val)
-                            hhmmss = segundos_a_hms(segs)
-                            cfg_corr = get_day_config()
-                            time_cell_for_row = cfg_corr["USERS"][USUARIO_ACTUAL][materia_key]["time"]
-                            batch_write([(time_cell_for_row, hhmmss)])
-                            st.success("Tiempo corregido correctamente.")
-                        except Exception as e:
-                            st.error(f"Error al corregir tiempo: {e}")
-                        finally:
-                            pedir_rerun()
-
-                    if en_curso or usuario_estudiando:
-                        st.info("⛔ No podés corregir el tiempo mientras estás estudiando.")
-                    else:
-                        if st.button("Guardar Corrección", key=f"save_{sanitize_key(materia)}", on_click=save_correction_callback, args=(materia,)):
-                            pass
-
-if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:
-        st.error(f"Error crítico en main(): {e}")
-        if st.sidebar.button("Reiniciar sesión"):
-            st.session_state.clear()
-            st.rerun()
+        mensaje = st.secrets.get("facundo_md", "") if usuario == "Facundo" else st.secrets.get("ivan_md", "")
+        if mensaje:
+            st.markdown(f'<div class="timer-message">{markdown.markdown(mensaje)}</div>', unsafe_allow_html=True)
 
